@@ -14,9 +14,27 @@ using Scorched.UI;
 
 namespace Scorched.Editor
 {
+    [InitializeOnLoad]
     public static class PlayModeShelterAndAshQA
     {
         private const string ScreenshotDir = "C:/Users/JM/.gemini/antigravity/brain/a36b9384-20ca-483a-b0fc-07b4e8403a64";
+        private const string SessionFlag = "Scorched_RunShelterAndAshQA";
+
+        static PlayModeShelterAndAshQA()
+        {
+            EditorApplication.playModeStateChanged += OnPlayModeChanged;
+        }
+
+        private static void OnPlayModeChanged(PlayModeStateChange state)
+        {
+            if (state != PlayModeStateChange.EnteredPlayMode) return;
+            if (!SessionState.GetBool(SessionFlag, false)) return;
+
+            SessionState.SetBool(SessionFlag, false);
+            var runnerGo = new GameObject("QARunner_ShelterAndAsh");
+            runnerGo.hideFlags = HideFlags.DontSave;
+            runnerGo.AddComponent<QARunnerComponent>();
+        }
 
         [MenuItem("Tools/SCORCHED/QA/Run PlayMode Shelter & Ash QA")]
         public static void RunPlayModeQA()
@@ -27,15 +45,8 @@ namespace Scorched.Editor
                 return;
             }
 
-            var scene = EditorSceneManager.OpenScene("Assets/Scenes/Level 0 - Test Environment.unity", OpenSceneMode.Single);
-
-            // Create temporary QA runner in scene
-            var existing = GameObject.Find("QARunner_ShelterAndAsh");
-            if (existing != null) Object.DestroyImmediate(existing);
-
-            var runnerGo = new GameObject("QARunner_ShelterAndAsh");
-            runnerGo.AddComponent<QARunnerComponent>();
-
+            EditorSceneManager.OpenScene("Assets/Scenes/Level 0 - Test Environment.unity", OpenSceneMode.Single);
+            SessionState.SetBool(SessionFlag, true);
             EditorApplication.isPlaying = true;
         }
 

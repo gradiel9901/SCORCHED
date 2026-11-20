@@ -53,6 +53,43 @@ namespace Scorched.Player
             new SpawnPointData(new Vector3(12.0f, 1.2f, 1.0f), 270f)   // East Rail - Facing West
         };
 
+        // PVE Map Hangar Interior Spawns (players always spawn inside an intact hangar, clear of crates/walls)
+        private static readonly SpawnPointData[] PveMapSpawns = new SpawnPointData[]
+        {
+            new SpawnPointData(new Vector3(-158.85f, -12.93f, 19.72f), 0f),   // Weaponry Hangar 1
+            new SpawnPointData(new Vector3(-223.15f, -12.93f, 19.70f), 0f),   // Weaponry Hangar 2
+            new SpawnPointData(new Vector3(-104.10f, -12.93f, -80.72f), 0f),  // Medicine Hangar 3
+            new SpawnPointData(new Vector3(-158.85f, -12.93f, -83.02f), 0f),  // Medicine Hangar 4
+            new SpawnPointData(new Vector3(-224.20f, -12.93f, -83.02f), 0f),  // Medicine Hangar 5
+            new SpawnPointData(new Vector3(182.90f, -12.93f, -73.42f), 180f), // Food Hangar 9
+            new SpawnPointData(new Vector3(108.30f, -12.93f, -73.42f), 180f), // Food Hangar 10
+            new SpawnPointData(new Vector3(23.60f, -12.93f, -73.42f), 180f),  // Food Hangar 11
+            new SpawnPointData(new Vector3(-104.10f, -12.93f, -169.92f), 0f), // Water Hangar 6
+            new SpawnPointData(new Vector3(-158.85f, -12.93f, -172.22f), 0f), // Water Hangar 7
+            new SpawnPointData(new Vector3(-224.20f, -12.93f, -172.22f), 0f)  // Water Hangar 8
+        };
+
+        private static bool IsPveSceneActive()
+        {
+            if (string.Equals(
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene().name,
+                Scorched.Networking.ScorchedMatchSettings.PveCombatSceneName,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (NetworkMatchManager.Instance != null && NetworkMatchManager.Instance.IsPvEMode)
+            {
+                return true;
+            }
+            if (Scorched.Networking.ScorchedMatchSettings.Instance != null &&
+                Scorched.Networking.ScorchedMatchSettings.Instance.SelectedGameMode == GameMode.PvE)
+            {
+                return true;
+            }
+            return false;
+        }
+
         // All 8 Outdoor Concrete Spawns for Free For All (distributed across outdoor courtyard)
         private static readonly SpawnPointData[] AllFfaSpawns = new SpawnPointData[]
         {
@@ -129,15 +166,8 @@ namespace Scorched.Player
         {
             if (_assignedSpawnIndices.TryGetValue(clientId, out int idx))
             {
-                SpawnPointData data;
-                if (idx < AllFfaSpawns.Length)
-                {
-                    data = AllFfaSpawns[idx];
-                }
-                else
-                {
-                    data = AllFfaSpawns[0];
-                }
+                SpawnPointData[] roster = IsPveSceneActive() ? PveMapSpawns : AllFfaSpawns;
+                SpawnPointData data = idx >= 0 && idx < roster.Length ? roster[idx] : roster[0];
 
                 position = SnapToFloor(data.Position);
                 rotation = data.Rotation;
@@ -156,7 +186,7 @@ namespace Scorched.Player
         {
             SpawnPointData selectedData;
 
-            if (mode == GameMode.TeamMatch)
+            if (mode == GameMode.TeamMatch && !IsPveSceneActive())
             {
                 // Select from respective team roster
                 var teamSpawns = (team == 0) ? TeamAlphaSpawns : TeamBravoSpawns;
@@ -189,33 +219,40 @@ namespace Scorched.Player
             }
             else
             {
-                // Free For All: Pick unoccupied spawn from all 8 locations
-                List<int> availableIndices = new List<int>();
-                for (int i = 0; i < AllFfaSpawns.Length; i++)
-                {
-                    if (!_occupiedSpawnIndices.Contains(i))
-                    {
-                        availableIndices.Add(i);
-                    }
-                }
-
+                SpawnPointData[] spawnPool = IsPveSceneActive() ? PveMapSpawns : AllFfaSpawns;
                 int chosenIdx;
-                if (availableIndices.Count > 0)
+                if (_assignedSpawnIndices.TryGetValue(clientId, out int existingIdx) &&
+                    existingIdx >= 0 && existingIdx < spawnPool.Length)
                 {
-                    // Randomize from available spawns
-                    int r = UnityEngine.Random.Range(0, availableIndices.Count);
-                    chosenIdx = availableIndices[r];
+                    chosenIdx = existingIdx;
                 }
                 else
                 {
-                    // Fallback to modulo if all 8 are occupied
-                    chosenIdx = (int)(clientId % (ulong)AllFfaSpawns.Length);
-                }
+                    // Pick unoccupied spawn from pool
+                    List<int> availableIndices = new List<int>();
+                    for (int i = 0; i < spawnPool.Length; i++)
+                    {
+                        if (!_occupiedSpawnIndices.Contains(i))
+                        {
+                            availableIndices.Add(i);
+                        }
+                    }
 
-                _occupiedSpawnIndices.Add(chosenIdx);
-                _assignedSpawnIndices[clientId] = chosenIdx;
-                selectedData = AllFfaSpawns[chosenIdx];
-                Debug.Log($"[TacticalSpawnManager] Client {clientId} assigned FFA spawn index {chosenIdx} at {selectedData.Position}.");
+                    if (availableIndices.Count > 0)
+                    {
+                        int r = UnityEngine.Random.Range(0, availableIndices.Count);
+                        chosenIdx = availableIndices[r];
+                    }
+                    else
+                    {
+                        chosenIdx = (int)(clientId % (ulong)spawnPool.Length);
+                    }
+
+                    _occupiedSpawnIndices.Add(chosenIdx);
+                    _assignedSpawnIndices[clientId] = chosenIdx;
+                }
+                selectedData = spawnPool[chosenIdx];
+                Debug.Log($"[TacticalSpawnManager] Client {clientId} assigned {(IsPveSceneActive() ? "PVE Map" : "FFA")} spawn index {chosenIdx} at {selectedData.Position}.");
             }
 
             // Snap position to terrain/floor surface
@@ -232,23 +269,29 @@ namespace Scorched.Player
             const float capsuleSampleRadius = 0.40f;
             const float groundClearance = 0.18f;
 
+            bool isPve = IsPveSceneActive();
             bool hasTerrain = TrySampleMaxTerrainHeight(targetPos.x, targetPos.z, capsuleSampleRadius, out float maxTerrainY);
-            float baseReferenceY = hasTerrain ? Mathf.Max(targetPos.y, maxTerrainY) : targetPos.y;
+            float baseReferenceY = isPve
+                ? targetPos.y
+                : (hasTerrain ? Mathf.Max(targetPos.y, maxTerrainY) : targetPos.y);
 
-            // Start 4m above the higher of targetPos.y or terrain height to catch foundations/ramps cleanly without clipping a roof 10m up.
-            Vector3 nearRayStart = new Vector3(targetPos.x, baseReferenceY + 4.0f, targetPos.z);
-            if (Physics.Raycast(nearRayStart, Vector3.down, out RaycastHit hit, 25.0f, ~0, QueryTriggerInteraction.Ignore))
+            // Start 3m above interior floor height so we catch hangar floors/runway without ever hitting a hangar roof overhead.
+            Vector3 nearRayStart = new Vector3(targetPos.x, baseReferenceY + 3.0f, targetPos.z);
+            if (Physics.Raycast(nearRayStart, Vector3.down, out RaycastHit hit, 18.0f, ~0, QueryTriggerInteraction.Ignore))
             {
                 float surfaceY = hasTerrain ? Mathf.Max(maxTerrainY, hit.point.y) : hit.point.y;
                 return new Vector3(targetPos.x, surfaceY + groundClearance, targetPos.z);
             }
 
-            // Fallback: high-altitude downward raycast in case targetPos was far below arbitrary non-Terrain geometry.
-            Vector3 highRayStart = new Vector3(targetPos.x, Mathf.Max(baseReferenceY, 0f) + 150.0f, targetPos.z);
-            if (Physics.Raycast(highRayStart, Vector3.down, out RaycastHit highHit, 300.0f, ~0, QueryTriggerInteraction.Ignore))
+            // Never cast from high sky altitude on PVE Map where spawns are intentionally inside roofed hangars!
+            if (!isPve)
             {
-                float surfaceY = hasTerrain ? Mathf.Max(maxTerrainY, highHit.point.y) : highHit.point.y;
-                return new Vector3(targetPos.x, surfaceY + groundClearance, targetPos.z);
+                Vector3 highRayStart = new Vector3(targetPos.x, Mathf.Max(baseReferenceY, 0f) + 150.0f, targetPos.z);
+                if (Physics.Raycast(highRayStart, Vector3.down, out RaycastHit highHit, 300.0f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    float surfaceY = hasTerrain ? Mathf.Max(maxTerrainY, highHit.point.y) : highHit.point.y;
+                    return new Vector3(targetPos.x, surfaceY + groundClearance, targetPos.z);
+                }
             }
 
             if (hasTerrain)

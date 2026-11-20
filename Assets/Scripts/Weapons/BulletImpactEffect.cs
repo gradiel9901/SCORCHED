@@ -116,13 +116,17 @@ namespace Scorched.Weapons
             renderer.lengthScale = 2.0f;
 
             // Ensure valid URP particle material (anti-pink)
-            Material sparkMat = null;
+            Material sparkMat = Resources.Load<Material>("Materials/M_BulletImpactSparks");
 #if UNITY_EDITOR
-            sparkMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/M_BulletImpactSparks.mat");
+            if (sparkMat == null)
+            {
+                sparkMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/M_BulletImpactSparks.mat");
+            }
 #endif
             if (sparkMat == null)
             {
-                Shader s = Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                Shader s = Shader.Find("Scorched/Particles/GlowingParticle")
+                        ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
                         ?? Shader.Find("Particles/Standard Unlit")
                         ?? Shader.Find("Sprites/Default");
                 sparkMat = new Material(s);
@@ -134,6 +138,12 @@ namespace Scorched.Weapons
                 sparkMat.SetFloat("_Cull", 0.0f);
                 sparkMat.SetColor("_BaseColor", new Color(1.0f, 0.85f, 0.45f, 1.0f));
                 sparkMat.SetColor("_EmissionColor", new Color(3.5f, 1.8f, 0.4f, 1.0f));
+                var sparkTex = Resources.Load<Texture2D>("Textures/T_Spark");
+                if (sparkTex != null)
+                {
+                    if (sparkMat.HasProperty("_BaseMap")) sparkMat.SetTexture("_BaseMap", sparkTex);
+                    if (sparkMat.HasProperty("_MainTex")) sparkMat.SetTexture("_MainTex", sparkTex);
+                }
             }
             renderer.sharedMaterial = sparkMat;
 

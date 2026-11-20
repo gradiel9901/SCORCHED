@@ -71,6 +71,8 @@ Shader "Scorched/PostProcessing/ScorchedVolumetricAtmosphere"
                 float _HeatwaveSurge;
             CBUFFER_END
 
+            float _ScorchedSuppressDroughtPass;
+
             float Hash31(float3 p)
             {
                 p = frac(p * float3(443.8975, 397.2973, 491.1871));
@@ -126,6 +128,10 @@ Shader "Scorched/PostProcessing/ScorchedVolumetricAtmosphere"
 
                 float2 uv = input.texcoord.xy;
                 half4 sceneSample = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv);
+                if (_ScorchedSuppressDroughtPass > 0.5)
+                {
+                    return sceneSample;
+                }
                 half3 sceneRGB = sceneSample.rgb;
 
                 float rawDepth = SampleSceneDepth(uv);

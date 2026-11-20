@@ -1,0 +1,54 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_StormNightSkybox
+  m_Shader: {fileID: 4800000, guid: 58d418a3299a156458665ced5b69baf6, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _CloudAlbedoTex:
+        m_Texture: {fileID: 2800000, guid: 59fa26c60922ba848ba7b40057698d03, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _CloudNormalTex:
+        m_Texture: {fileID: 2800000, guid: 04888229336150540a4e02c98691df80, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _StarsHazeTex:
+        m_Texture: {fileID: 2800000, guid: 0c4e7042348fc004ab4238b80af45b3b, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _CloudContrast: 1.25
+    - _CloudTiling: 0.52
+    - _CloudWindPhase: 0
+    - _LightningFlashIntensity: 0
+    m_Colors:
+    - _CloudTint: {r: 0.13999996, g: 0.17999998, b: 0.23999995, a: 1}
+    - _HorizonColor: {r: 0.054999977, g: 0.08599999, b: 0.11799998, a: 1}
+    - _LightningColor: {r: 0.62, g: 0.8399999, b: 1, a: 1}
+    - _LightningWorldDir: {r: 0.35, g: 0.55, b: 0.75, a: 0}
+    - _MoonColor: {r: 0.54999995, g: 0.72, b: 0.92, a: 1}
+    - _MoonDirection: {r: -0.45, g: 0.65, b: 0.6, a: 0}
+    - _WindDirection: {r: 0.85, g: 0, b: 0.52, a: 0}
+    - _ZenithColor: {r: 0.024, g: 0.04, b: 0.064999975, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

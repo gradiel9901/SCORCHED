@@ -13,6 +13,13 @@ namespace Scorched.Survival
         HeatwaveActive = 2
     }
 
+    public enum WeatherAnomalyMode : byte
+    {
+        SolarDrought = 0,
+        MonsoonDeluge = 1,
+        Random = 2
+    }
+
     /// <summary>
     /// Escalating Heatwave & Shade Safe-Zone Durability State Machine for SCORCHED.
     /// Flow:
@@ -29,7 +36,12 @@ namespace Scorched.Survival
         [Header("Escalating Match Flow Timing (Seconds)")]
         [SerializeField] private float _graceWindowDuration = 60.0f;
         [SerializeField] private float _heatwaveActiveDuration = 30.0f;
-        [SerializeField] private int _baseTargetsPerWave = 2;
+        [SerializeField] private float _monsoonFloodActiveDuration = 15.0f;
+
+        [Header("PVE Defense Wave Schedule (Seconds)")]
+        [SerializeField] private float _pveInitialPrepDuration = 60.0f;
+        [SerializeField] private float _pveSubsequentPrepDuration = 60.0f;
+        [SerializeField] private float _pveDefenseDuration = 120.0f;
 
         // Wave 1..5 cooldowns, Wave 6+ = 0s (Permanent Endless Heatwave)
         private readonly float[] _cooldownSchedule = new float[] { 180f, 120f, 60f, 30f, 15f, 0f };
@@ -70,8 +82,8 @@ namespace Scorched.Survival
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
 
-        public readonly NetworkVariable<uint> NetworkTargetedShadeMask = new NetworkVariable<uint>(
-            0u,
+        public readonly NetworkVariable<ulong> NetworkTargetedShadeMask = new NetworkVariable<ulong>(
+            0UL,
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
 
@@ -80,20 +92,41 @@ namespace Scorched.Survival
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
 
+        public readonly NetworkVariable<float> NetworkMatchElapsedSeconds = new NetworkVariable<float>(
+            0f,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<byte> ActiveWeatherMode = new NetworkVariable<byte>(
+            (byte)WeatherAnomalyMode.SolarDrought,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<int> CompletedHazardWaves = new NetworkVariable<int>(
+            0,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
+
         public readonly NetworkList<float> NetworkShadeDurabilities = new NetworkList<float>();
         #endregion
 
         #region Runtime State
+        private static WeatherAnomalyMode _pendingRequestedWeatherMode = WeatherAnomalyMode.SolarDrought;
+        private WeatherAnomalyMode _localWeatherMode = WeatherAnomalyMode.SolarDrought;
         private MatchPhase _localPhase = MatchPhase.GraceWindow;
         private int _localWaveNumber = 0; // 0 in GraceWindow, 1..N during waves
         private float _localTimeRemaining = 60f;
-        private uint _localTargetedMask = 0u;
+        private ulong _localTargetedMask = 0UL;
         private bool _localPermanentHeatwave = false;
+        private float _localMatchElapsedSeconds = 0f;
+        private int _localCompletedHazardWaves = 0;
+        private bool _waitingForEndlessRetarget = false;
+        private float _endlessRetargetDelay = 0f;
 
         private float _currentVisualBlend = 0f;
         private float _syncTimer = 0f;
         private bool _hasInitializedOfflineOrServer = false;
-        private readonly List<ShadeZoneBuilding> _candidateShades = new List<ShadeZoneBuilding>(16);
+        private readonly List<ShadeZoneBuilding> _candidateShades = new List<ShadeZoneBuilding>(40);
         #endregion
 
         #region Public Telemetry Properties
@@ -101,7 +134,66 @@ namespace Scorched.Survival
         public int CurrentWaveNumber => IsSpawned ? NetworkWaveNumber.Value : _localWaveNumber;
         public float TimeUntilNextPhase => IsSpawned ? NetworkPhaseTimeRemaining.Value : _localTimeRemaining;
         public bool IsPermanentHeatwave => IsSpawned ? NetworkIsPermanentHeatwave.Value : _localPermanentHeatwave;
-        public uint TargetedShadeMask => IsSpawned ? NetworkTargetedShadeMask.Value : _localTargetedMask;
+        public bool IsEndlessHazardActive => CurrentMatchPhase == MatchPhase.HeatwaveActive && IsPermanentHeatwave;
+        public ulong TargetedShadeMask => IsSpawned ? NetworkTargetedShadeMask.Value : _localTargetedMask;
+        public float MatchElapsedSeconds => IsSpawned ? NetworkMatchElapsedSeconds.Value : _localMatchElapsedSeconds;
+        public int CompletedHazardWaveCount => IsSpawned ? CompletedHazardWaves.Value : _localCompletedHazardWaves;
+        public WeatherAnomalyMode CurrentActiveWeather => IsSpawned ? (WeatherAnomalyMode)ActiveWeatherMode.Value : _localWeatherMode;
+        public bool IsMonsoonMode => CurrentActiveWeather == WeatherAnomalyMode.MonsoonDeluge;
+        public bool IsSolarDroughtMode => !IsMonsoonMode;
+        public float ActiveEventDurationSeconds => IsPveNoFloodMode
+            ? _pveDefenseDuration
+            : (IsMonsoonMode ? _monsoonFloodActiveDuration : _heatwaveActiveDuration);
+        public float CurrentFloodWaterY => MonsoonDelugeController.CurrentFloodWaterY;
+        public static WeatherAnomalyMode PendingRequestedWeatherMode => _pendingRequestedWeatherMode;
+
+        public static bool IsPveNoFloodMode =>
+            (Scorched.Combat.NetworkMatchManager.Instance != null && Scorched.Combat.NetworkMatchManager.Instance.IsPvEMode) ||
+            string.Equals(SceneManager.GetActiveScene().name, Scorched.Networking.ScorchedMatchSettings.PveCombatSceneName, System.StringComparison.OrdinalIgnoreCase);
+
+        public static void SetRequestedWeatherMode(WeatherAnomalyMode mode)
+        {
+            _pendingRequestedWeatherMode = mode;
+        }
+
+        public static WeatherAnomalyMode ResolveRequestedWeatherMode(WeatherAnomalyMode requested)
+        {
+            if (IsPveNoFloodMode)
+            {
+                return WeatherAnomalyMode.MonsoonDeluge;
+            }
+            if (requested == WeatherAnomalyMode.Random)
+            {
+                return UnityEngine.Random.value < 0.5f
+                    ? WeatherAnomalyMode.SolarDrought
+                    : WeatherAnomalyMode.MonsoonDeluge;
+            }
+            return requested;
+        }
+
+        public void SetWeatherModeAuthoritative(WeatherAnomalyMode mode, bool resolveRandom = true)
+        {
+            if (IsSpawned && !IsServer) return;
+            WeatherAnomalyMode finalMode = resolveRandom ? ResolveRequestedWeatherMode(mode) : mode;
+            if (IsPveNoFloodMode)
+            {
+                finalMode = WeatherAnomalyMode.MonsoonDeluge;
+            }
+            else if (finalMode == WeatherAnomalyMode.Random) finalMode = WeatherAnomalyMode.SolarDrought;
+            _localWeatherMode = finalMode;
+            if (IsSpawned && IsServer)
+            {
+                ActiveWeatherMode.Value = (byte)finalMode;
+            }
+            Debug.Log($"[HeatwaveHazardManager] Active Climate Protocol locked: {finalMode}");
+        }
+
+        public void SetMatchElapsedSecondsAuthoritative(float elapsedSeconds)
+        {
+            if (IsSpawned && !IsServer) return;
+            _localMatchElapsedSeconds = Mathf.Max(0f, elapsedSeconds);
+            PushStateToNetwork();
+        }
 
         public bool IsGraceWindowActive => CurrentMatchPhase == MatchPhase.GraceWindow;
         public bool IsHeatwaveCountdownActive => CurrentMatchPhase == MatchPhase.HeatwaveCountdown;
@@ -162,8 +254,9 @@ namespace Scorched.Survival
             SceneManager.sceneLoaded -= HandleSceneLoaded;
         }
 
-        private void OnDestroy()
+        public override void OnDestroy()
         {
+            base.OnDestroy();
             if (Instance == this)
             {
                 Instance = null;
@@ -217,7 +310,12 @@ namespace Scorched.Survival
                 bool waitingInMainMenu = NetworkManager.Singleton != null
                                          && !NetworkManager.Singleton.IsListening
                                          && Scorched.UI.MainMenuUIManager.IsMenuOpen;
-                if (!waitingInMainMenu)
+                bool frozenInPreMatchLobby = Scorched.Combat.NetworkMatchManager.Instance != null
+                                             && Scorched.Combat.NetworkMatchManager.Instance.IsPreMatchFrozen;
+                bool frozenInModifierReveal = ScorchedMatchModifierManager.IsRevealFreezeActive;
+                bool matchEnded = Scorched.Combat.FactionManager.Instance != null
+                                  && Scorched.Combat.FactionManager.Instance.IsMatchEnded;
+                if (!waitingInMainMenu && !frozenInPreMatchLobby && !frozenInModifierReveal && !matchEnded)
                 {
                     TickAuthoritativeStateMachine(Time.deltaTime);
                     TickAuthoritativeShadeBuildings(Time.deltaTime);
@@ -241,11 +339,16 @@ namespace Scorched.Survival
         public void ResetMatchStateAuthoritative()
         {
             _hasInitializedOfflineOrServer = true;
+            _localWeatherMode = ResolveRequestedWeatherMode(_pendingRequestedWeatherMode);
             _localPhase = MatchPhase.GraceWindow;
             _localWaveNumber = 0;
-            _localTimeRemaining = _graceWindowDuration;
-            _localTargetedMask = 0u;
+            _localTimeRemaining = IsPveNoFloodMode ? _pveInitialPrepDuration : _graceWindowDuration;
+            _localTargetedMask = 0UL;
             _localPermanentHeatwave = false;
+            _localMatchElapsedSeconds = 0f;
+            _localCompletedHazardWaves = 0;
+            _waitingForEndlessRetarget = false;
+            _endlessRetargetDelay = 0f;
 
             ShadeZoneBuilding.RefreshRegistryOrder();
             var shades = ShadeZoneBuilding.AllShades;
@@ -291,18 +394,52 @@ namespace Scorched.Survival
             }
 
             PushStateToNetwork();
+
+            if (IsEndlessHazardActive)
+            {
+                Scorched.Combat.FactionManager.Instance?.EvaluateEndlessAllPlayersDeadAuthoritative();
+            }
         }
 
         private void TickAuthoritativeStateMachine(float dt)
         {
             if (dt <= 0f) return;
 
-            if (_localPhase == MatchPhase.HeatwaveActive)
+            _localMatchElapsedSeconds += dt;
+
+            if (_localPhase == MatchPhase.HeatwaveActive && !IsPveNoFloodMode)
             {
-                // If targeted shade collapsed to 0, immediately select another random intact shade to continue decay
-                if (!HasAnyAliveTargetedShade() && HasAnyIntactShade())
+                bool anyAliveTargeted = HasAnyAliveTargetedShade();
+                if (!anyAliveTargeted && HasAnyIntactShade())
                 {
-                    SelectTargetsForWave();
+                    if (_localPermanentHeatwave && IsMonsoonMode)
+                    {
+                        if (!_waitingForEndlessRetarget)
+                        {
+                            _waitingForEndlessRetarget = true;
+                            _endlessRetargetDelay = 3.0f;
+                            _localTargetedMask = 0UL;
+                        }
+                        else
+                        {
+                            _endlessRetargetDelay -= dt;
+                            if (_endlessRetargetDelay <= 0f)
+                            {
+                                _waitingForEndlessRetarget = false;
+                                _endlessRetargetDelay = 0f;
+                                SelectTargetsForWave();
+                            }
+                        }
+                    }
+                    else
+                    {
+                        SelectTargetsForWave();
+                    }
+                }
+                else
+                {
+                    _waitingForEndlessRetarget = false;
+                    _endlessRetargetDelay = 0f;
                 }
 
                 if (_localPermanentHeatwave)
@@ -321,7 +458,14 @@ namespace Scorched.Survival
             // Transition to next phase
             if (_localPhase == MatchPhase.GraceWindow)
             {
-                EnterWaveCountdown(1);
+                if (IsPveNoFloodMode)
+                {
+                    EnterHeatwaveActive(1);
+                }
+                else
+                {
+                    EnterWaveCountdown(1);
+                }
             }
             else if (_localPhase == MatchPhase.HeatwaveCountdown)
             {
@@ -329,6 +473,11 @@ namespace Scorched.Survival
             }
             else if (_localPhase == MatchPhase.HeatwaveActive)
             {
+                _localCompletedHazardWaves = Mathf.Max(_localCompletedHazardWaves + 1, _localWaveNumber);
+                if (IsSpawned && IsServer)
+                {
+                    CompletedHazardWaves.Value = _localCompletedHazardWaves;
+                }
                 int nextWave = _localWaveNumber + 1;
                 EnterWaveCountdown(nextWave);
             }
@@ -338,6 +487,15 @@ namespace Scorched.Survival
         {
             _localWaveNumber = Mathf.Max(1, waveNumber);
             ClearTargets();
+
+            if (IsPveNoFloodMode)
+            {
+                _localPhase = MatchPhase.HeatwaveCountdown;
+                _localTimeRemaining = _pveSubsequentPrepDuration;
+                _localPermanentHeatwave = false;
+                Debug.Log($"[HeatwaveHazardManager] PVE Wave {_localWaveNumber} Preparation started ({_pveSubsequentPrepDuration:F0}s).");
+                return;
+            }
 
             int scheduleIdx = Mathf.Clamp(_localWaveNumber - 1, 0, _cooldownSchedule.Length - 1);
             float cooldownDuration = _cooldownSchedule[scheduleIdx];
@@ -361,17 +519,35 @@ namespace Scorched.Survival
             _localWaveNumber = Mathf.Max(1, waveNumber);
             _localPhase = MatchPhase.HeatwaveActive;
 
+            if (IsPveNoFloodMode)
+            {
+                _localPermanentHeatwave = false;
+                _localTimeRemaining = _pveDefenseDuration;
+                ClearTargets();
+                Debug.Log($"[HeatwaveHazardManager] PVE DEFEND HANGARS Wave {_localWaveNumber} ACTIVE (Duration={_pveDefenseDuration:0}s).");
+                return;
+            }
+
             int scheduleIdx = Mathf.Clamp(_localWaveNumber - 1, 0, _cooldownSchedule.Length - 1);
             _localPermanentHeatwave = _cooldownSchedule[scheduleIdx] <= 0.01f;
-            _localTimeRemaining = _localPermanentHeatwave ? 0f : _heatwaveActiveDuration;
+            _localTimeRemaining = _localPermanentHeatwave ? 0f : ActiveEventDurationSeconds;
 
             SelectTargetsForWave();
-            Debug.Log($"[HeatwaveHazardManager] Wave {_localWaveNumber} HEATWAVE ACTIVE (Permanent={_localPermanentHeatwave}, TargetMask=0x{_localTargetedMask:X}).");
+            string hazardTag = IsMonsoonMode ? "FLOODING EVENT" : "HEATWAVE";
+            Debug.Log($"[HeatwaveHazardManager] Wave {_localWaveNumber} {hazardTag} ACTIVE (Duration={ActiveEventDurationSeconds:0}s, Permanent={_localPermanentHeatwave}, TargetMask=0x{_localTargetedMask:X}).");
+
+            if (_localPermanentHeatwave)
+            {
+                PushStateToNetwork();
+                Scorched.Combat.FactionManager.Instance?.EvaluateEndlessAllPlayersDeadAuthoritative();
+            }
         }
 
         private void ClearTargets()
         {
-            _localTargetedMask = 0u;
+            _waitingForEndlessRetarget = false;
+            _endlessRetargetDelay = 0f;
+            _localTargetedMask = 0UL;
             var shades = ShadeZoneBuilding.AllShades;
             for (int i = 0; i < shades.Count; i++)
             {
@@ -384,7 +560,15 @@ namespace Scorched.Survival
 
         private void SelectTargetsForWave()
         {
+            if (IsPveNoFloodMode)
+            {
+                ClearTargets();
+                return;
+            }
+            _waitingForEndlessRetarget = false;
+            _endlessRetargetDelay = 0f;
             _candidateShades.Clear();
+
             var shades = ShadeZoneBuilding.AllShades;
             for (int i = 0; i < shades.Count; i++)
             {
@@ -394,33 +578,121 @@ namespace Scorched.Survival
                 }
             }
 
-            _localTargetedMask = 0u;
+            _localTargetedMask = 0UL;
             if (_candidateShades.Count == 0)
             {
                 return;
             }
 
-            // Truly random selection across all intact shade buildings (no occupancy bias upfront)
+            // Pre-shuffle for random tie-breaking within the same elevation tier
             for (int i = _candidateShades.Count - 1; i > 0; i--)
             {
                 int j = Random.Range(0, i + 1);
                 (_candidateShades[i], _candidateShades[j]) = (_candidateShades[j], _candidateShades[i]);
             }
 
-            // Exactly 1 random shade targeted at a time (or 2 if endless permanent heatwave with many buildings left)
-            int targetCount = (_localPermanentHeatwave && _candidateShades.Count >= 4) ? 2 : 1;
-            targetCount = Mathf.Min(targetCount, _candidateShades.Count);
+            int targetCount;
+            if (IsMonsoonMode)
+            {
+                if (IsPveNoFloodMode)
+                {
+                    // PVE Map has no floodwater collapse events; target up to N intact shelters directly for storm squall stress if any exist.
+                    targetCount = _localPermanentHeatwave
+                        ? 1
+                        : Mathf.Clamp(Mathf.Max(1, _localWaveNumber), 1, _candidateShades.Count);
+                    for (int i = 0; i < shades.Count; i++)
+                    {
+                        if (shades[i] != null && !shades[i].IsDestroyed)
+                        {
+                            shades[i].ApplySyncState(shades[i].CurrentDurability, false);
+                        }
+                    }
+                    for (int i = 0; i < targetCount; i++)
+                    {
+                        ShadeZoneBuilding shade = _candidateShades[i];
+                        if (shade.ShadeIndex >= 0 && shade.ShadeIndex < 64)
+                        {
+                            _localTargetedMask |= (1UL << shade.ShadeIndex);
+                        }
+                        shade.ApplySyncState(shade.CurrentDurability, true);
+                    }
+                    return;
+                }
+
+                // MONSOON DELUGE: Detect structures actually touched by current/planned floodwater first,
+                // sorted by FoundationMinY ascending so low-lying basin structures always collapse before hillside shelters.
+                float evalFloodY = MonsoonDelugeController.GetPlannedFloodSurfaceYForWave(_localWaveNumber, _localPermanentHeatwave);
+
+                var floodTouched = new List<ShadeZoneBuilding>(_candidateShades.Count);
+                for (int i = 0; i < _candidateShades.Count; i++)
+                {
+                    if (_candidateShades[i].IsTouchedByFlood(evalFloodY))
+                    {
+                        floodTouched.Add(_candidateShades[i]);
+                    }
+                }
+
+                // If high hillside structures remain after all low ones collapsed, fall back to lowest-elevation intact ones
+                List<ShadeZoneBuilding> pool = floodTouched.Count > 0 ? floodTouched : _candidateShades;
+                pool.Sort((a, b) => a.FoundationMinY.CompareTo(b.FoundationMinY));
+
+                // Wave 1..5 destroys CurrentWaveNumber structures; Wave 6+ Endless Flood resets to 1 structure at a time!
+                targetCount = _localPermanentHeatwave
+                    ? 1
+                    : Mathf.Clamp(Mathf.Max(1, _localWaveNumber), 1, pool.Count);
+
+                for (int i = 0; i < shades.Count; i++)
+                {
+                    if (shades[i] != null && !shades[i].IsDestroyed)
+                    {
+                        shades[i].ApplySyncState(shades[i].CurrentDurability, false);
+                    }
+                }
+
+                for (int i = 0; i < targetCount; i++)
+                {
+                    ShadeZoneBuilding shade = pool[i];
+                    if (shade.ShadeIndex >= 0 && shade.ShadeIndex < 64)
+                    {
+                        _localTargetedMask |= (1UL << shade.ShadeIndex);
+                    }
+                    shade.ApplySyncState(shade.CurrentDurability, true);
+                }
+                return;
+            }
+
+            // SOLAR DROUGHT: Wave 1..5 targets N shelters per wave; Wave 6+ Endless resets to 1 shelter at a time
+            targetCount = _localPermanentHeatwave
+                ? 1
+                : Mathf.Clamp(Mathf.Max(1, _localWaveNumber), 1, _candidateShades.Count);
 
             for (int i = 0; i < _candidateShades.Count; i++)
             {
                 ShadeZoneBuilding shade = _candidateShades[i];
                 bool targeted = i < targetCount;
-                if (targeted && shade.ShadeIndex >= 0 && shade.ShadeIndex < 32)
+                if (targeted && shade.ShadeIndex >= 0 && shade.ShadeIndex < 64)
                 {
-                    _localTargetedMask |= (1u << shade.ShadeIndex);
+                    _localTargetedMask |= (1UL << shade.ShadeIndex);
                 }
                 shade.ApplySyncState(shade.CurrentDurability, targeted);
             }
+        }
+
+        public void ResetAllShadesAuthoritative()
+        {
+            if (IsSpawned && !IsServer) return;
+            _waitingForEndlessRetarget = false;
+            _endlessRetargetDelay = 0f;
+            _localTargetedMask = 0UL;
+            var shades = ShadeZoneBuilding.AllShades;
+            for (int i = 0; i < shades.Count; i++)
+            {
+                if (shades[i] != null)
+                {
+                    shades[i].ApplySyncState(shades[i].MaxDurability, false);
+                }
+            }
+            PushStateToNetwork();
         }
 
         private bool HasAnyAliveTargetedShade()
@@ -494,6 +766,16 @@ namespace Scorched.Survival
             }
         }
 
+        public void SetCompletedHazardWavesAuthoritative(int completedCount)
+        {
+            if (IsSpawned && !IsServer) return;
+            _localCompletedHazardWaves = Mathf.Max(0, completedCount);
+            if (IsSpawned && IsServer)
+            {
+                CompletedHazardWaves.Value = _localCompletedHazardWaves;
+            }
+        }
+
         private void PushStateToNetwork()
         {
             if (!IsSpawned || !IsServer) return;
@@ -503,6 +785,9 @@ namespace Scorched.Survival
             NetworkPhaseTimeRemaining.Value = Mathf.Max(0f, _localTimeRemaining);
             NetworkTargetedShadeMask.Value = _localTargetedMask;
             NetworkIsPermanentHeatwave.Value = _localPermanentHeatwave;
+            NetworkMatchElapsedSeconds.Value = Mathf.Max(0f, _localMatchElapsedSeconds);
+            ActiveWeatherMode.Value = (byte)_localWeatherMode;
+            CompletedHazardWaves.Value = _localCompletedHazardWaves;
 
             var shades = ShadeZoneBuilding.AllShades;
             while (NetworkShadeDurabilities.Count < shades.Count)
@@ -523,7 +808,7 @@ namespace Scorched.Survival
         {
             if (!IsSpawned || IsServer) return;
 
-            uint mask = NetworkTargetedShadeMask.Value;
+            ulong mask = NetworkTargetedShadeMask.Value;
             bool isHeatwave = NetworkMatchPhase.Value == (byte)MatchPhase.HeatwaveActive;
             var shades = ShadeZoneBuilding.AllShades;
 
@@ -533,7 +818,7 @@ namespace Scorched.Survival
                 if (shade == null) continue;
 
                 float dur = i < NetworkShadeDurabilities.Count ? NetworkShadeDurabilities[i] : shade.MaxDurability;
-                bool targeted = isHeatwave && shade.ShadeIndex >= 0 && shade.ShadeIndex < 32 && ((mask & (1u << shade.ShadeIndex)) != 0u);
+                bool targeted = isHeatwave && shade.ShadeIndex >= 0 && shade.ShadeIndex < 64 && ((mask & (1UL << shade.ShadeIndex)) != 0UL);
                 shade.ApplySyncState(dur, targeted);
             }
         }
@@ -542,6 +827,12 @@ namespace Scorched.Survival
         #region Lighting & Atmospheric Heat Haze
         private void UpdateAtmosphereAndLighting(float dt)
         {
+            // Monsoon Deluge and Standalone Night Storm take full ownership of directional lighting, night skybox, and storm fog.
+            if (IsMonsoonMode || (ScorchedNightStormController.Instance != null && ScorchedNightStormController.Instance.isActiveAndEnabled))
+            {
+                return;
+            }
+
             EnsureSunLight();
             float targetBlend = IsHeatwaveSurgeActive ? 1f : 0f;
             _currentVisualBlend = Mathf.MoveTowards(_currentVisualBlend, targetBlend, dt * _visualLerpSpeed);
@@ -571,7 +862,7 @@ namespace Scorched.Survival
                 return;
             }
 
-            var lights = FindObjectsByType<Light>(FindObjectsSortMode.None);
+            var lights = FindObjectsByType<Light>();
             for (int i = 0; i < lights.Length; i++)
             {
                 if (lights[i] != null && lights[i].type == LightType.Directional && lights[i].isActiveAndEnabled)

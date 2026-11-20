@@ -3,6 +3,7 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using Scorched.Combat;
+using Scorched.Inventory;
 
 namespace Scorched.Weapons
 {
@@ -58,10 +59,29 @@ namespace Scorched.Weapons
             0,
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<byte> EquippedScopeTier = new NetworkVariable<byte>(
+            0,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<byte> EquippedStabilizerTier = new NetworkVariable<byte>(
+            0,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<byte> EquippedMagazineTier = new NetworkVariable<byte>(
+            0,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
         #endregion
 
         #region Runtime State
         private bool _localHasWeaponEquipped = false;
+        private byte _localScopeTier = 0;
+        private byte _localStabilizerTier = 0;
+        private byte _localMagazineTier = 0;
+        public event Action OnAttachmentsChanged;
         private float _nextLocalFireTime = 0f;
         private double _lastServerValidatedFireTime = 0.0;
         private Collider _ownerCollider;
@@ -69,6 +89,8 @@ namespace Scorched.Weapons
         private Scorched.Player.FPSPerspectiveController _perspectiveController;
         private Scorched.Player.PlayerHealthController _healthController;
         private Scorched.Inventory.PlayerHotbarController _hotbar;
+        private Scorched.Combat.PlayerMeleeController _meleeController;
+        private Scorched.Audio.PlayerAudioController _audioController;
         private bool _isReloading = false;
         private float _reloadEndTime = 0f;
         private int _shotSequence = 0;
@@ -77,13 +99,44 @@ namespace Scorched.Weapons
 
         #region Public Accessors
         public bool IsWeaponEquipped => IsSpawned ? HasWeaponEquipped.Value : _localHasWeaponEquipped;
-        public bool IsWeaponDrawn => IsWeaponEquipped && (_hotbar == null || _hotbar.IsWeaponSlotSelected);
+        public bool IsWeaponDrawn => IsWeaponEquipped && (_hotbar == null || _hotbar.IsWeaponSlotSelected) && (_meleeController == null || !_meleeController.IsManualKnifeSelected);
         public int CurrentAmmoInMag => _currentAmmoInMag;
+        public int EffectiveMagCapacity => 30 + MagazineGrade switch
+        {
+            ItemGrade.Poor => 10,
+            ItemGrade.Good => 20,
+            ItemGrade.Great => 50,
+            _ => 0
+        };
+        public ItemGrade ScopeGrade => (ItemGrade)(IsSpawned ? EquippedScopeTier.Value : _localScopeTier);
+        public ItemGrade StabilizerGrade => (ItemGrade)(IsSpawned ? EquippedStabilizerTier.Value : _localStabilizerTier);
+        public ItemGrade MagazineGrade => (ItemGrade)(IsSpawned ? EquippedMagazineTier.Value : _localMagazineTier);
+        public float StabilizerReductionFraction => StabilizerGrade switch
+        {
+            ItemGrade.Poor => 0.10f,
+            ItemGrade.Good => 0.20f,
+            ItemGrade.Great => 0.50f,
+            _ => 0.0f
+        };
+        public float RecoilAndShakeMultiplier => 1.0f - StabilizerReductionFraction;
+        public float TargetAdsFOV => ScopeGrade switch
+        {
+            ItemGrade.Poor => 50f,
+            ItemGrade.Good => 30f,
+            ItemGrade.Great => 15f,
+            _ => 52f
+        };
         public int CurrentReserveAmmo => IsSpawned ? ReserveAmmo.Value : _reserveAmmo;
         public bool IsReloading => _isReloading;
-        public string CurrentWeaponName => IsWeaponEquipped
-            ? (_currentWeapon != null ? _currentWeapon.WeaponName : "AK-47 TACTICAL")
-            : "UNARMED";
+        public string CurrentWeaponName
+        {
+            get
+            {
+                if (IsWeaponEquipped && (_meleeController == null || !_meleeController.IsManualKnifeSelected))
+                    return _currentWeapon != null ? _currentWeapon.WeaponName : "AK-47 TACTICAL";
+                return "COMBAT KNIFE";
+            }
+        }
         public float ReloadProgress01 => _isReloading && _reloadDuration > 0.01f
             ? Mathf.Clamp01(1f - ((_reloadEndTime - Time.time) / _reloadDuration))
             : 0f;
@@ -161,22 +214,37 @@ namespace Scorched.Weapons
 
             HasWeaponEquipped.OnValueChanged += HandleWeaponEquippedChanged;
             ReserveAmmo.OnValueChanged += HandleReserveAmmoChanged;
+            EquippedScopeTier.OnValueChanged += HandleAttachmentTierChanged;
+            EquippedStabilizerTier.OnValueChanged += HandleAttachmentTierChanged;
+            EquippedMagazineTier.OnValueChanged += HandleAttachmentTierChanged;
 
             if (IsServer)
             {
                 _localHasWeaponEquipped = false;
                 _currentAmmoInMag = 0;
                 _reserveAmmo = 0;
+                _localScopeTier = 0;
+                _localStabilizerTier = 0;
+                _localMagazineTier = 0;
+                _magCapacity = EffectiveMagCapacity;
                 HasWeaponEquipped.Value = false;
                 ReserveAmmo.Value = 0;
+                EquippedScopeTier.Value = 0;
+                EquippedStabilizerTier.Value = 0;
+                EquippedMagazineTier.Value = 0;
             }
             else
             {
                 _localHasWeaponEquipped = HasWeaponEquipped.Value;
                 _reserveAmmo = ReserveAmmo.Value;
+                _localScopeTier = EquippedScopeTier.Value;
+                _localStabilizerTier = EquippedStabilizerTier.Value;
+                _localMagazineTier = EquippedMagazineTier.Value;
+                _magCapacity = EffectiveMagCapacity;
             }
 
             _perspectiveController?.RefreshWeaponEquippedState(IsWeaponEquipped);
+            RefreshAllAttachmentVisuals();
 
             if (IsOwner)
             {
@@ -188,8 +256,75 @@ namespace Scorched.Weapons
         {
             HasWeaponEquipped.OnValueChanged -= HandleWeaponEquippedChanged;
             ReserveAmmo.OnValueChanged -= HandleReserveAmmoChanged;
+            EquippedScopeTier.OnValueChanged -= HandleAttachmentTierChanged;
+            EquippedStabilizerTier.OnValueChanged -= HandleAttachmentTierChanged;
+            EquippedMagazineTier.OnValueChanged -= HandleAttachmentTierChanged;
             base.OnNetworkDespawn();
         }
+
+        private void HandleAttachmentTierChanged(byte previous, byte current)
+        {
+            _localScopeTier = EquippedScopeTier.Value;
+            _localStabilizerTier = EquippedStabilizerTier.Value;
+            _localMagazineTier = EquippedMagazineTier.Value;
+            _magCapacity = EffectiveMagCapacity;
+            _currentAmmoInMag = Mathf.Clamp(_currentAmmoInMag, 0, _magCapacity);
+            RefreshAllAttachmentVisuals();
+            OnAttachmentsChanged?.Invoke();
+            if (IsOwner)
+            {
+                PushAmmoToHUD();
+            }
+        }
+
+        public ItemGrade GetEquippedTier(ItemCategory slot) => slot switch
+        {
+            ItemCategory.Scope => ScopeGrade,
+            ItemCategory.Stabilizer => StabilizerGrade,
+            ItemCategory.Magazine => MagazineGrade,
+            _ => ItemGrade.None
+        };
+
+        public bool SetEquippedAttachmentAuthoritative(ItemCategory slot, ItemGrade tier)
+        {
+            if (IsSpawned && !IsServer) return false;
+            byte val = (byte)tier;
+            switch (slot)
+            {
+                case ItemCategory.Scope:
+                    _localScopeTier = val;
+                    if (IsSpawned) EquippedScopeTier.Value = val;
+                    break;
+                case ItemCategory.Stabilizer:
+                    _localStabilizerTier = val;
+                    if (IsSpawned) EquippedStabilizerTier.Value = val;
+                    break;
+                case ItemCategory.Magazine:
+                    _localMagazineTier = val;
+                    if (IsSpawned) EquippedMagazineTier.Value = val;
+                    break;
+                default:
+                    return false;
+            }
+
+            _magCapacity = EffectiveMagCapacity;
+            _currentAmmoInMag = Mathf.Clamp(_currentAmmoInMag, 0, _magCapacity);
+            RefreshAllAttachmentVisuals();
+            OnAttachmentsChanged?.Invoke();
+            if (!IsSpawned || IsOwner)
+            {
+                PushAmmoToHUD();
+            }
+            return true;
+        }
+
+        public void RefreshAllAttachmentVisuals()
+        {
+            _perspectiveController?.RefreshAttachmentVisuals(ScopeGrade, StabilizerGrade, MagazineGrade);
+            _weaponHandler?.RefreshThirdPersonAttachments(ScopeGrade, StabilizerGrade, MagazineGrade);
+        }
+
+        private bool _recordedAk47CraftThisMatch = false;
 
         private void HandleWeaponEquippedChanged(bool previous, bool current)
         {
@@ -197,6 +332,11 @@ namespace Scorched.Weapons
             _perspectiveController?.RefreshWeaponEquippedState(current);
             if (IsOwner)
             {
+                if (!previous && current && !_recordedAk47CraftThisMatch)
+                {
+                    _recordedAk47CraftThisMatch = true;
+                    Scorched.Backend.ScorchedFirebaseManager.Instance?.RecordAk47CraftedProgression();
+                }
                 PushAmmoToHUD();
             }
         }
@@ -223,7 +363,9 @@ namespace Scorched.Weapons
         {
             if (IsSpawned && !IsOwner) return;
             if (!IsWeaponEquipped) return;
-            if (Scorched.Inventory.ScorchedInputGates.IsInventoryOpen) return;
+            if (Scorched.Inventory.ScorchedInputGates.IsGameplayBlocked) return;
+            if (Scorched.UI.MainMenuUIManager.IsMenuOpen) return;
+            if (Scorched.Combat.NetworkMatchManager.Instance != null && Scorched.Combat.NetworkMatchManager.Instance.IsPreMatchFrozen) return;
 
             // Handle reload completion
             if (_isReloading)
@@ -235,9 +377,9 @@ namespace Scorched.Weapons
                 return;
             }
 
-            // Key polling for R (Reload)
+            // Key polling for Reload (rebindable via ScorchedSettingsManager)
             var keyboard = Keyboard.current ?? InputSystem.GetDevice<Keyboard>();
-            if (keyboard != null && keyboard.rKey.wasPressedThisFrame)
+            if (keyboard != null && Scorched.Settings.ScorchedSettingsManager.WasActionPressedThisFrame(keyboard, Scorched.Settings.ScorchedKeyAction.Reload))
             {
                 TryReload();
             }
@@ -253,6 +395,8 @@ namespace Scorched.Weapons
 
             _isReloading = true;
             _reloadEndTime = Time.time + _reloadDuration;
+            _audioController?.BroadcastReloadAudio();
+            GetComponent<Scorched.Player.PlayerMovement>()?.BroadcastReloadAnimation();
             PushAmmoToHUD();
             return true;
         }
@@ -267,10 +411,46 @@ namespace Scorched.Weapons
                 _currentAmmoInMag = 0;
                 _reserveAmmo = 0;
             }
-            else if (_currentAmmoInMag <= 0 && CurrentReserveAmmo > 0)
+            else if (_currentAmmoInMag <= 0)
             {
-                FinishReload();
+                if (CurrentReserveAmmo > 0)
+                {
+                    FinishReload();
+                }
+                else
+                {
+                    // Guarantee at least 1 base magazine so the retained crafted AK-47 stays usable on respawn
+                    _currentAmmoInMag = _magCapacity;
+                }
             }
+            _perspectiveController?.RefreshWeaponEquippedState(IsWeaponEquipped);
+            PushAmmoToHUD();
+        }
+
+        /// <summary>
+        /// Authoritative server-side death preparation that preserves crafted AK-47 ownership
+        /// (HasWeaponEquipped remains true across death/respawn) while clearing transient firing state
+        /// and resetting reserve ammo (excess backpack ammo drops into the Death Bag).
+        /// </summary>
+        public void PrepareWeaponForDeathPreservingOwnershipAuthoritative()
+        {
+            if (IsSpawned && !IsServer) return;
+
+            _isReloading = false;
+            _reloadEndTime = 0f;
+            _nextLocalFireTime = 0f;
+            _reserveAmmo = 0;
+
+            if (IsSpawned)
+            {
+                ReserveAmmo.Value = 0;
+            }
+
+            if (IsWeaponEquipped && _currentAmmoInMag <= 0)
+            {
+                _currentAmmoInMag = _magCapacity;
+            }
+
             _perspectiveController?.RefreshWeaponEquippedState(IsWeaponEquipped);
             PushAmmoToHUD();
         }
@@ -332,6 +512,7 @@ namespace Scorched.Weapons
             if (IsSpawned && !IsServer) return;
 
             _localHasWeaponEquipped = true;
+            _meleeController?.SetManualKnifeSelected(false);
             int loadToMag = Mathf.Min(_magCapacity, Mathf.Max(0, totalAvailableAmmo));
             int remainingReserve = Mathf.Max(0, totalAvailableAmmo - loadToMag);
 
@@ -346,6 +527,7 @@ namespace Scorched.Weapons
             }
 
             _perspectiveController?.RefreshWeaponEquippedState(true);
+            _audioController?.HandleEquipmentStatePotentiallyChanged();
             PushAmmoToHUD();
         }
 
@@ -384,10 +566,12 @@ namespace Scorched.Weapons
         private void NotifyWeaponCraftedOwnerRpc(int magLoaded, int reserveLoaded)
         {
             _localHasWeaponEquipped = true;
+            _meleeController?.SetManualKnifeSelected(false);
             _currentAmmoInMag = magLoaded;
             _reserveAmmo = reserveLoaded;
             _isReloading = false;
             _perspectiveController?.RefreshWeaponEquippedState(true);
+            _audioController?.HandleEquipmentStatePotentiallyChanged();
             PushAmmoToHUD();
         }
 
@@ -435,10 +619,10 @@ namespace Scorched.Weapons
 
         public void PushAmmoToHUD()
         {
-            if (!IsWeaponEquipped)
+            if (!IsWeaponEquipped || (_meleeController != null && _meleeController.IsManualKnifeSelected))
             {
-                Scorched.UI.ScorchedHUDController.Instance?.UpdateAmmo(0, CurrentReserveAmmo, false, "UNARMED");
-                Scorched.UI.L4DHUDManager.Instance?.UpdateAmmo(0, CurrentReserveAmmo, false, "UNARMED");
+                Scorched.UI.ScorchedHUDController.Instance?.UpdateAmmo(0, CurrentReserveAmmo, false, "COMBAT KNIFE");
+                Scorched.UI.L4DHUDManager.Instance?.UpdateAmmo(0, CurrentReserveAmmo, false, "COMBAT KNIFE");
                 return;
             }
 
@@ -453,11 +637,13 @@ namespace Scorched.Weapons
             _perspectiveController = GetComponent<Scorched.Player.FPSPerspectiveController>();
             _healthController = GetComponent<Scorched.Player.PlayerHealthController>();
             _hotbar = GetComponent<Scorched.Inventory.PlayerHotbarController>();
+            _meleeController = GetComponent<Scorched.Combat.PlayerMeleeController>();
+            _audioController = GetComponent<Scorched.Audio.PlayerAudioController>();
 
-            // Auto-link aim camera
+            // Auto-link aim camera (including inactive prefab child cameras)
             if (_aimCameraTransform == null)
             {
-                var cam = GetComponentInChildren<Camera>();
+                var cam = GetComponentInChildren<Camera>(true);
                 if (cam != null)
                 {
                     _aimCameraTransform = cam.transform;
@@ -577,8 +763,8 @@ namespace Scorched.Weapons
             // Calculate aim target point via camera center raycast
             Transform aimTrans = _aimCameraTransform != null ? _aimCameraTransform : transform;
 
-            // Start ray slightly forward from camera lens to avoid intersecting own colliders
-            Vector3 rayStart = aimTrans.position + (aimTrans.forward * 0.45f);
+            // Start ray close to camera lens (ignoredRoot already excludes own colliders) so point-blank zombies never fall behind rayStart
+            Vector3 rayStart = aimTrans.position + (aimTrans.forward * 0.12f);
             Vector3 targetPoint = rayStart + (aimTrans.forward * _currentWeapon.MaxRange);
 
             if (CombatHitResolver.TryRaycastFirstCombatHit(
@@ -600,7 +786,7 @@ namespace Scorched.Weapons
             {
                 baseDirection = aimTrans.forward;
             }
-            Vector3 fireDirection = ApplyConicalSpread(baseDirection, _currentWeapon.SpreadAngle);
+            Vector3 fireDirection = ApplyConicalSpread(baseDirection, _currentWeapon.SpreadAngle * RecoilAndShakeMultiplier);
 
             // 1. Immediate local simulation (0ms perceived latency for the shooter)
             SimulateLocalShot(muzzleOrigin, fireDirection);
@@ -614,13 +800,15 @@ namespace Scorched.Weapons
             else
             {
                 // Standalone / offline test mode: execute immediate anatomical damage resolution
+                Scorched.AI.PveZombieNoiseBus.EmitNoise(muzzleOrigin, 52.0f);
                 int localShotId = ++_shotSequence;
                 if (_currentWeapon.IsHitscan)
                 {
+                    Vector3 offlineOrigin = muzzleOrigin - (fireDirection * 0.45f);
                     if (CombatHitResolver.TryRaycastFirstCombatHit(
-                        muzzleOrigin,
+                        offlineOrigin,
                         fireDirection,
-                        _currentWeapon.MaxRange,
+                        _currentWeapon.MaxRange + 0.45f,
                         _hitMask,
                         transform,
                         out RaycastHit hit,
@@ -667,11 +855,13 @@ namespace Scorched.Weapons
         {
             if (_currentWeapon == null) return;
 
-            // Trigger viewmodel recoil kick if Modern Warfare mode is active
+            // Trigger viewmodel recoil kick scaled by equipped Stabilizer reduction
             if (_perspectiveController != null)
             {
-                _perspectiveController.ApplyViewmodelRecoilKick();
+                _perspectiveController.ApplyViewmodelRecoilKick(RecoilAndShakeMultiplier);
             }
+
+            _audioController?.PlayWeaponFireAudio(origin, !IsSpawned || IsOwner);
 
             // Trigger muzzle flash at gun barrel tip
             if (BulletVisualPoolManager.Instance != null)
@@ -683,17 +873,30 @@ namespace Scorched.Weapons
             {
                 // Hitscan: determine visual endpoint cleanly via anatomical combat resolver
                 Vector3 endPoint;
+                Vector3 traceOrigin = origin - (direction * 0.45f);
                 if (CombatHitResolver.TryRaycastFirstCombatHit(
-                    origin,
+                    traceOrigin,
                     direction,
-                    _currentWeapon.MaxRange,
+                    _currentWeapon.MaxRange + 0.45f,
                     _hitMask,
                     transform,
                     out RaycastHit hit,
-                    out _,
-                    out _))
+                    out IDamageable localDmg,
+                    out BodyPartHitbox localPart))
                 {
                     endPoint = hit.point;
+
+                    if (!IsSpawned || IsOwner)
+                    {
+                        bool isNonSelfDamageable = localDmg != null &&
+                            (!(localDmg is BodyPartHitbox bp) || bp.OwnerHealthController != _healthController);
+                        if (isNonSelfDamageable)
+                        {
+                            bool isHead = (localPart != null && localPart.BodyPart == BodyPartType.Head) ||
+                                          (hit.collider != null && hit.collider.name.IndexOf("Head", StringComparison.OrdinalIgnoreCase) >= 0);
+                            Scorched.UI.ScorchedHUDController.Instance?.ShowMeleeHitMarker(isHead);
+                        }
+                    }
 
                     // Trigger pooled impact sparks, flash light and bullet mark decal
                     if (BulletVisualPoolManager.Instance != null)
@@ -776,13 +979,15 @@ namespace Scorched.Weapons
             }
 
             // 3. Authoritative damage resolution (anatomical hitboxes, single-hit per shot)
+            Scorched.AI.PveZombieNoiseBus.EmitNoise(origin, 52.0f);
             int serverShotId = ++_serverShotSequence;
             if (_currentWeapon.IsHitscan)
             {
+                Vector3 serverOrigin = origin - (direction * 0.45f);
                 if (CombatHitResolver.TryRaycastFirstCombatHit(
-                    origin,
+                    serverOrigin,
                     direction,
-                    _currentWeapon.MaxRange,
+                    _currentWeapon.MaxRange + 0.45f,
                     _hitMask,
                     transform,
                     out RaycastHit hit,

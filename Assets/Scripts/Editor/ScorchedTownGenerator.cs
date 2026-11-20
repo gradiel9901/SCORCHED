@@ -1316,7 +1316,6 @@ namespace Scorched.EditorTools
         {
             StaticEditorFlags flags = StaticEditorFlags.BatchingStatic |
                                       StaticEditorFlags.ContributeGI |
-                                      StaticEditorFlags.NavigationStatic |
                                       StaticEditorFlags.OccludeeStatic |
                                       StaticEditorFlags.OccluderStatic |
                                       StaticEditorFlags.ReflectionProbeStatic;
@@ -1350,7 +1349,7 @@ namespace Scorched.EditorTools
         {
             // Find or create Directional Light
             Light dirLight = null;
-            Light[] lights = UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None);
+            Light[] lights = UnityEngine.Object.FindObjectsByType<Light>();
             foreach (Light l in lights)
             {
                 if (l.type == LightType.Directional)

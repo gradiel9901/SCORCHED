@@ -212,7 +212,7 @@ namespace Scorched.EditorTools
             }
 
             // Also check all scene materials directly
-            Renderer[] allRenderers = UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            Renderer[] allRenderers = UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include);
             foreach (Renderer r in allRenderers)
             {
                 if (r is ParticleSystemRenderer) continue;

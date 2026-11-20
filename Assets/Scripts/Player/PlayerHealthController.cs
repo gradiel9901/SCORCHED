@@ -82,9 +82,24 @@ namespace Scorched.Player
             0f,
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<bool> NetworkIsGrabbedByZombie = new NetworkVariable<bool>(
+            false,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<float> NetworkGrabBreakProgress = new NetworkVariable<float>(
+            0f,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
         #endregion
 
         #region Standalone / Offline Fallback & Server Runtime State
+        private bool _localIsGrabbedByZombie = false;
+        private float _localGrabBreakProgress = 0f;
+        private float _grabImmunityUntil = -10f;
+        private ulong _grabbingZombieNetworkId = ulong.MaxValue;
+        private int _localGrabbingInstanceId = 0;
         private PlayerLifeState _localState = PlayerLifeState.Alive;
         private float _localHealth = 100f;
         private float _localDownedHealth = 100f;
@@ -115,8 +130,10 @@ namespace Scorched.Player
         private PlayerMovement _playerMovement;
         private FPSPerspectiveController _perspectiveController;
         private NetworkWeaponController _weaponController;
+        private PlayerFlashlightController _flashlightController;
         private CharacterController _characterController;
         private NetworkTransform _networkTransform;
+        private Scorched.Audio.PlayerAudioController _audioController;
         private bool _hudSubscribed = false;
 
         public event Action<PlayerLifeState, PlayerLifeState> OnLifeStateChanged;
@@ -138,10 +155,16 @@ namespace Scorched.Player
         public bool IsAlive => LifeState == PlayerLifeState.Alive;
         public bool IsDowned => LifeState == PlayerLifeState.Downed;
         public bool IsDead => LifeState == PlayerLifeState.Dead;
-        public bool CanMove => LifeState != PlayerLifeState.Dead;
+        public bool CanMove => LifeState != PlayerLifeState.Dead && !IsGrabbedByZombie;
         public bool CanPerformCombatActions => LifeState == PlayerLifeState.Alive;
         public bool IsRespawning => _isRespawning;
+        public bool IsGrabbedByZombie => IsSpawned ? NetworkIsGrabbedByZombie.Value : _localIsGrabbedByZombie;
+        public float GrabBreakProgress01 => IsSpawned ? NetworkGrabBreakProgress.Value : _localGrabBreakProgress;
+        public float GrabImmunityRemaining => Mathf.Max(0f, _grabImmunityUntil - Time.time);
+        public int ActiveGrabbingZombieInstanceId => _localGrabbingInstanceId;
         public static IReadOnlyList<PlayerHealthController> ActiveInstances => s_activeInstances;
+
+        public event Action<ulong, int> OnZombieGrabBroken;
         #endregion
 
         private void Awake()
@@ -153,8 +176,10 @@ namespace Scorched.Player
             _playerMovement = GetComponent<PlayerMovement>();
             _perspectiveController = GetComponent<FPSPerspectiveController>();
             _weaponController = GetComponent<NetworkWeaponController>();
+            _flashlightController = GetComponent<PlayerFlashlightController>();
             _characterController = GetComponent<CharacterController>();
             _networkTransform = GetComponent<NetworkTransform>();
+            _audioController = GetComponent<Scorched.Audio.PlayerAudioController>();
 
             RefreshHitboxes();
         }
@@ -240,8 +265,36 @@ namespace Scorched.Player
             base.OnNetworkDespawn();
         }
 
+        private static bool IsPreMatchOrLobbyFrozen()
+        {
+            if (string.Equals(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name, "MainMenu", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (Scorched.UI.MainMenuUIManager.IsMainMenuOpen)
+            {
+                return true;
+            }
+
+            var matchMgr = NetworkMatchManager.Instance;
+            if (matchMgr != null && matchMgr.IsPreMatchFrozen)
+            {
+                return true;
+            }
+
+            if (Scorched.Survival.ScorchedMatchModifierManager.IsRevealFreezeActive ||
+                Scorched.Inventory.ScorchedInputGates.IsModifierRevealFrozen)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
         private void Update()
         {
+            bool frozen = IsPreMatchOrLobbyFrozen();
             bool isLocalOwner = !IsSpawned || IsOwner;
             if (isLocalOwner)
             {
@@ -251,10 +304,13 @@ namespace Scorched.Player
                     PushHudUpdate();
                 }
 
-                HandleLocalReviveInput();
+                if (!frozen)
+                {
+                    HandleLocalReviveInput();
+                }
             }
 
-            if (IsServer || !IsSpawned)
+            if ((IsServer || !IsSpawned) && !frozen)
             {
                 UpdateServerLifecycle(Time.deltaTime);
             }
@@ -280,16 +336,26 @@ namespace Scorched.Player
         /// </summary>
         public void SetSelfReviveHeld(bool held)
         {
+            bool startedOrContinuing = held && IsDowned;
             if (!IsSpawned)
             {
                 _clientHoldingSelfRevive = held;
                 _serverHoldingSelfRevive = held;
+                if (startedOrContinuing)
+                {
+                    Scorched.Audio.ScorchedAudioManager.Instance?.PlaySelfReviveInjectSFX();
+                }
                 return;
             }
 
             if (!IsOwner)
             {
                 return;
+            }
+
+            if (startedOrContinuing)
+            {
+                Scorched.Audio.ScorchedAudioManager.Instance?.PlaySelfReviveInjectSFX();
             }
 
             if (_clientHoldingSelfRevive != held)
@@ -309,8 +375,20 @@ namespace Scorched.Player
             }
 
             Keyboard kb = Keyboard.current;
+            if (IsGrabbedByZombie)
+            {
+                SetSelfReviveHeld(false);
+                UpdateTeammateReviveTarget(ulong.MaxValue);
+                if (kb != null && kb.fKey != null && kb.fKey.wasPressedThisFrame)
+                {
+                    if (IsSpawned) SubmitGrabBreakFreeTapServerRpc();
+                    else ProcessGrabBreakFreeTapAuthoritative();
+                }
+                return;
+            }
+
             bool fHeld = kb != null && kb.fKey != null && kb.fKey.isPressed;
-            bool eHeld = kb != null && kb.eKey != null && kb.eKey.isPressed;
+            bool eHeld = kb != null && Scorched.Settings.ScorchedSettingsManager.IsActionPressed(kb, Scorched.Settings.ScorchedKeyAction.Interact);
 
             if (IsDowned)
             {
@@ -389,7 +467,13 @@ namespace Scorched.Player
                 return false;
             }
 
-            return NetworkMatchManager.Instance.CurrentGameMode == GameMode.TeamMatch &&
+            GameMode mode = NetworkMatchManager.Instance.CurrentGameMode;
+            if (mode == GameMode.PvE)
+            {
+                return true;
+            }
+
+            return mode == GameMode.TeamMatch &&
                    NetworkMatchManager.Instance.GetPlayerTeam(OwnerClientId) == NetworkMatchManager.Instance.GetPlayerTeam(target.OwnerClientId);
         }
 
@@ -405,9 +489,111 @@ namespace Scorched.Player
             _serverTeammateReviveTargetId = targetClientId;
         }
 
+        [Rpc(SendTo.Server)]
+        private void SubmitGrabBreakFreeTapServerRpc()
+        {
+            ProcessGrabBreakFreeTapAuthoritative();
+        }
+
+        public bool TryBeginZombieGrabAuthoritative(ulong zombieNetId, int zombieInstanceId)
+        {
+            if (IsSpawned && !IsServer) return false;
+            if (!IsAlive || IsGrabbedByZombie || GrabImmunityRemaining > 0f) return false;
+
+            _grabbingZombieNetworkId = zombieNetId;
+            _localGrabbingInstanceId = zombieInstanceId;
+            SetGrabbedStateAuthoritative(true, 0f);
+            return true;
+        }
+
+        public void EndZombieGrabAuthoritative(bool grantImmunity)
+        {
+            if (IsSpawned && !IsServer) return;
+            bool wasGrabbed = IsGrabbedByZombie;
+            ulong prevNetId = _grabbingZombieNetworkId;
+            int prevInstId = _localGrabbingInstanceId;
+            _grabbingZombieNetworkId = ulong.MaxValue;
+            _localGrabbingInstanceId = 0;
+
+            SetGrabbedStateAuthoritative(false, 0f);
+            if (grantImmunity)
+            {
+                _grabImmunityUntil = Time.time + 5.0f;
+            }
+            if (wasGrabbed)
+            {
+                OnZombieGrabBroken?.Invoke(prevNetId, prevInstId);
+            }
+        }
+
+        public void ProcessGrabBreakFreeTapAuthoritative()
+        {
+            if (IsSpawned && !IsServer) return;
+            if (!IsGrabbedByZombie) return;
+
+            float next = Mathf.Clamp01(GrabBreakProgress01 + 0.22f);
+            SetGrabbedStateAuthoritative(true, next);
+            if (next >= 1.0f)
+            {
+                EndZombieGrabAuthoritative(grantImmunity: true);
+            }
+        }
+
+        public void ApplyZombieDamageServer(float damage, ulong attackerZombieNetId = 0UL, int attackerZombieInstanceId = -1)
+        {
+            if (IsSpawned && !IsServer) return;
+            if (IsPreMatchOrLobbyFrozen()) return;
+            if (damage <= 0f || LifeState == PlayerLifeState.Dead) return;
+            if (LifeState == PlayerLifeState.Downed && _downedGraceTimer > 0f) return;
+
+            if (IsGrabbedByZombie)
+            {
+                bool matchesNetId = _grabbingZombieNetworkId != ulong.MaxValue
+                    && attackerZombieNetId != 0UL
+                    && attackerZombieNetId == _grabbingZombieNetworkId;
+                bool matchesInstId = _localGrabbingInstanceId > 0
+                    && attackerZombieInstanceId == _localGrabbingInstanceId;
+                if (!matchesNetId && !matchesInstId)
+                {
+                    return;
+                }
+            }
+
+            ApplyValidatedDamageInternal(damage);
+        }
+
+        private void SetGrabbedStateAuthoritative(bool grabbed, float progress)
+        {
+            _localIsGrabbedByZombie = grabbed;
+            _localGrabBreakProgress = progress;
+            if (IsSpawned && IsServer)
+            {
+                NetworkIsGrabbedByZombie.Value = grabbed;
+                NetworkGrabBreakProgress.Value = progress;
+            }
+        }
+
         private void UpdateServerLifecycle(float dt)
         {
-            if (dt <= 0f || LifeState != PlayerLifeState.Downed)
+            if (dt <= 0f)
+            {
+                return;
+            }
+
+            if (IsGrabbedByZombie)
+            {
+                if (!IsAlive)
+                {
+                    EndZombieGrabAuthoritative(grantImmunity: false);
+                }
+                else
+                {
+                    float decayed = Mathf.Max(0f, GrabBreakProgress01 - 0.08f * dt);
+                    SetGrabbedStateAuthoritative(true, decayed);
+                }
+            }
+
+            if (LifeState != PlayerLifeState.Downed)
             {
                 return;
             }
@@ -495,6 +681,11 @@ namespace Scorched.Player
                 return;
             }
 
+            if (IsPreMatchOrLobbyFrozen())
+            {
+                return;
+            }
+
             if (baseDamage <= 0f)
             {
                 return;
@@ -546,10 +737,45 @@ namespace Scorched.Player
             }
 
             Debug.Log($"[Combat] Player {OwnerClientId} hit in {bodyPart} ({zoneMultiplier:F2}x * {lifeStateScale:F2}x) for {scaledDamage:F1} dmg (raw {baseDamage:F1}) by Client {attackerClientId} at {hitPoint} [State={LifeState}]");
+            ApplyValidatedDamageInternal(scaledDamage);
+            _audioController?.NotifyBulletHitAuthoritative(attackerClientId, hitPoint);
+        }
 
+        /// <summary>
+        /// Applies exact, unscaled damage (used by melee combat so firearm limb/downed multipliers
+        /// do not alter exact 5 / 10 / 15 melee values). Can knock Alive -> Downed and execute Downed -> Dead.
+        /// </summary>
+        public void TakeExactDamage(float exactDamage, ulong attackerId)
+        {
+            if (IsSpawned && !IsServer) return;
+            if (IsPreMatchOrLobbyFrozen()) return;
+            if (exactDamage <= 0f) return;
+
+            if (NetworkMatchManager.Instance != null && !NetworkMatchManager.Instance.CanDamage(attackerId, OwnerClientId))
+            {
+                return;
+            }
+
+            if (LifeState == PlayerLifeState.Dead) return;
+            if (LifeState == PlayerLifeState.Downed && _downedGraceTimer > 0f) return;
+
+            if (_lastProcessedFrame == Time.frameCount && _lastProcessedFrameAttacker == attackerId)
+            {
+                return;
+            }
+            _lastProcessedFrame = Time.frameCount;
+            _lastProcessedFrameAttacker = attackerId;
+
+            Debug.Log($"[Melee] Player {OwnerClientId} took exact {exactDamage:F1} dmg from Client {attackerId} [State={LifeState}]");
+            ApplyValidatedDamageInternal(exactDamage);
+            _audioController?.NotifyStabHitAuthoritative(attackerId, transform.position + Vector3.up * 1.15f);
+        }
+
+        private void ApplyValidatedDamageInternal(float damage)
+        {
             if (LifeState == PlayerLifeState.Alive)
             {
-                float newHp = Mathf.Max(0f, CurrentHealthValue - scaledDamage);
+                float newHp = Mathf.Max(0f, CurrentHealthValue - damage);
                 SetHealthAuthoritative(newHp);
 
                 if (newHp <= 0f)
@@ -559,7 +785,7 @@ namespace Scorched.Player
             }
             else if (LifeState == PlayerLifeState.Downed)
             {
-                float newDownHp = Mathf.Max(0f, CurrentDownedHealthValue - scaledDamage);
+                float newDownHp = Mathf.Max(0f, CurrentDownedHealthValue - damage);
                 SetDownedHealthAuthoritative(newDownHp);
 
                 if (newDownHp <= 0f)
@@ -581,6 +807,7 @@ namespace Scorched.Player
         public void ApplyEnvironmentalDamage(float damage)
         {
             if (IsSpawned && !IsServer) return;
+            if (IsPreMatchOrLobbyFrozen()) return;
             if (damage <= 0f || LifeState == PlayerLifeState.Dead) return;
 
             if (LifeState == PlayerLifeState.Alive)
@@ -605,6 +832,92 @@ namespace Scorched.Player
 
             if (!IsSpawned)
             {
+                PushHudUpdate();
+            }
+        }
+
+        /// <summary>
+        /// Resets every spawned survivor back to pristine match-start vitals (Alive, 100 HP, 0 HeatExposure, 100% Hydration, 100% Stamina).
+        /// Called authoritatively when synchronized match launch begins so any pre-match damage never leaks into Safe Window.
+        /// </summary>
+        public static void ResetAllPlayersForNewMatchAuthoritative()
+        {
+            for (int i = 0; i < s_activeInstances.Count; i++)
+            {
+                if (s_activeInstances[i] != null)
+                {
+                    s_activeInstances[i].ResetVitalsForNewMatchAuthoritative();
+                }
+            }
+        }
+
+        public void ResetVitalsForNewMatchAuthoritative()
+        {
+            if (IsSpawned && !IsServer)
+            {
+                return;
+            }
+
+            if (_respawnCoroutine != null)
+            {
+                StopCoroutine(_respawnCoroutine);
+                _respawnCoroutine = null;
+            }
+
+            PlayerLifeState previous = LifeState;
+            _isRespawning = false;
+            _downedGraceTimer = 0f;
+            _reviveTimer = 0f;
+            _serverHoldingSelfRevive = false;
+            _clientHoldingSelfRevive = false;
+            _serverTeammateReviveTargetId = ulong.MaxValue;
+            _clientTeammateReviveTargetId = ulong.MaxValue;
+            _lastProcessedShotId = int.MinValue;
+            _lastProcessedShotAttacker = ulong.MaxValue;
+            _lastProcessedFrame = -1;
+            _lastProcessedFrameAttacker = ulong.MaxValue;
+
+            SetDeathCountAuthoritative(0);
+            SetRespawnTimeRemainingAuthoritative(0f);
+            SetHealthAuthoritative(_maxHealth);
+            SetDownedHealthAuthoritative(_maxDownedHealth);
+            SetReviveProgressAuthoritative(0f);
+            SetStateAuthoritative(PlayerLifeState.Alive);
+
+            GetComponent<Scorched.Survival.PlayerThermalController>()?.ResetThermalVitals();
+            if (_playerMovement != null)
+            {
+                _playerMovement.RestoreStaminaAuthoritative(_playerMovement.MaxStamina);
+            }
+
+            // Authoritatively assign & teleport every player to a clean, ground-snapped tactical spawn point in the loaded combat scene
+            Vector3 spawnPos = transform.position;
+            Quaternion spawnRot = transform.rotation;
+            int team = -1;
+            GameMode mode = GameMode.FreeForAll;
+            if (NetworkMatchManager.Instance != null)
+            {
+                team = NetworkMatchManager.Instance.GetPlayerTeam(OwnerClientId);
+                mode = NetworkMatchManager.Instance.CurrentGameMode;
+            }
+            if (TacticalSpawnManager.Instance != null)
+            {
+                TacticalSpawnManager.Instance.GetSpawn(OwnerClientId, team, mode, out spawnPos, out spawnRot);
+            }
+
+            if (IsSpawned)
+            {
+                NotifyStateTransitionClientRpc(PlayerLifeState.Alive);
+                RespawnTeleportOwnerRpc(spawnPos, spawnRot);
+            }
+            else
+            {
+                ApplyRespawnLocal(spawnPos, spawnRot);
+                ApplyLifeStateEffects(PlayerLifeState.Alive);
+                if (previous != PlayerLifeState.Alive)
+                {
+                    OnLifeStateChanged?.Invoke(previous, PlayerLifeState.Alive);
+                }
                 PushHudUpdate();
             }
         }
@@ -670,6 +983,8 @@ namespace Scorched.Player
             SetReviveProgressAuthoritative(0f);
             SetStateAuthoritative(PlayerLifeState.Alive);
 
+            GetComponent<Scorched.Survival.PlayerThermalController>()?.HandleRevivedAuthoritative();
+
             if (IsSpawned)
             {
                 NotifyStateTransitionClientRpc(PlayerLifeState.Alive);
@@ -705,8 +1020,11 @@ namespace Scorched.Player
             _clientHoldingSelfRevive = false;
             _serverTeammateReviveTargetId = ulong.MaxValue;
 
+            bool isEndless = Scorched.Survival.HeatwaveHazardManager.Instance != null
+                             && Scorched.Survival.HeatwaveHazardManager.Instance.IsEndlessHazardActive;
+
             _localDeathCount++;
-            float activeRespawnDelay = CalculateRespawnDelayForDeathNumber(_localDeathCount);
+            float activeRespawnDelay = isEndless ? 0f : CalculateRespawnDelayForDeathNumber(_localDeathCount);
             SetDeathCountAuthoritative(_localDeathCount);
             SetRespawnTimeRemainingAuthoritative(activeRespawnDelay);
 
@@ -720,19 +1038,43 @@ namespace Scorched.Player
             if (IsSpawned)
             {
                 NotifyStateTransitionClientRpc(PlayerLifeState.Dead);
+                if (_lastProcessedFrameAttacker != ulong.MaxValue && _lastProcessedFrameAttacker != OwnerClientId)
+                {
+                    NotifyCombatKillProgressionClientRpc(_lastProcessedFrameAttacker);
+                    _lastProcessedFrameAttacker = ulong.MaxValue;
+                }
             }
             else
             {
                 NotifyTransitionLocal(previous, PlayerLifeState.Dead);
             }
 
-            Debug.Log($"[Lifecycle] Player {OwnerClientId} entered DEAD state (Death #{_localDeathCount}). Respawning in {activeRespawnDelay:F1}s...");
-
             if (_respawnCoroutine != null)
             {
                 StopCoroutine(_respawnCoroutine);
+                _respawnCoroutine = null;
             }
-            _respawnCoroutine = StartCoroutine(RespawnSequenceCoroutine(activeRespawnDelay));
+            _isRespawning = false;
+
+            if (isEndless)
+            {
+                Debug.Log($"[Lifecycle] Player {OwnerClientId} entered PERMANENT DEAD state during Endless Event (Death #{_localDeathCount}).");
+                Scorched.Combat.FactionManager.Instance?.EvaluateEndlessAllPlayersDeadAuthoritative();
+            }
+            else if (Scorched.Survival.HeatwaveHazardManager.IsPveNoFloodMode)
+            {
+                Scorched.Combat.FactionManager.Instance?.EvaluatePveAllPlayersDeadAuthoritative();
+                if (Scorched.Combat.FactionManager.Instance == null || !Scorched.Combat.FactionManager.Instance.IsMatchEnded)
+                {
+                    Debug.Log($"[Lifecycle] Player {OwnerClientId} died in PVE (other survivors remain). Respawning in {activeRespawnDelay:F1}s...");
+                    _respawnCoroutine = StartCoroutine(RespawnSequenceCoroutine(activeRespawnDelay));
+                }
+            }
+            else
+            {
+                Debug.Log($"[Lifecycle] Player {OwnerClientId} entered DEAD state (Death #{_localDeathCount}). Respawning in {activeRespawnDelay:F1}s...");
+                _respawnCoroutine = StartCoroutine(RespawnSequenceCoroutine(activeRespawnDelay));
+            }
         }
 
         private void SpawnDeathBagAuthoritative()
@@ -743,20 +1085,23 @@ namespace Scorched.Player
             var weapon = GetComponent<NetworkWeaponController>();
 
             List<(ItemId id, int count)> backpackItems = inv != null
-                ? inv.ExtractAllItemsAndClearOnDeathAuthoritative()
+                ? inv.ExtractScavengedItemsAndClearOnDeathAuthoritative()
                 : new List<(ItemId id, int count)>();
 
-            bool hadWeapon = false;
-            int magAmmo = 0;
+            // Preserve the player's crafted AK-47 permanently across death/respawn (never strip or drop Weapon_AK47)
             if (weapon != null)
             {
-                weapon.CollectAndResetWeaponOnDeathAuthoritative(out hadWeapon, out magAmmo);
+                weapon.PrepareWeaponForDeathPreservingOwnershipAuthoritative();
             }
 
-            int totalAmmo = Mathf.Max(0, magAmmo);
+            int totalAmmo = 0;
             var nonAmmoItems = new List<(ItemId id, int count)>(backpackItems.Count);
             for (int i = 0; i < backpackItems.Count; i++)
             {
+                if (backpackItems[i].id == ItemId.Weapon_AK47)
+                {
+                    continue;
+                }
                 if (backpackItems[i].id == ItemId.Ammo_762)
                 {
                     totalAmmo += Mathf.Max(0, backpackItems[i].count);
@@ -768,10 +1113,6 @@ namespace Scorched.Player
             }
 
             var deathLoot = new List<(ItemId id, int count)>(nonAmmoItems.Count + 4);
-            if (hadWeapon)
-            {
-                deathLoot.Add((ItemId.Weapon_AK47, 1));
-            }
             while (totalAmmo > 0)
             {
                 int chunk = Mathf.Min(120, totalAmmo);
@@ -781,6 +1122,11 @@ namespace Scorched.Player
             for (int i = 0; i < nonAmmoItems.Count; i++)
             {
                 deathLoot.Add(nonAmmoItems[i]);
+            }
+
+            if (deathLoot.Count == 0)
+            {
+                return;
             }
 
             GameObject prefab = ResolveDeathBagPrefab();
@@ -862,6 +1208,13 @@ namespace Scorched.Player
             while (remaining > 0f)
             {
                 yield return null;
+                if (Scorched.Combat.FactionManager.Instance != null && Scorched.Combat.FactionManager.Instance.IsMatchEnded)
+                {
+                    SetRespawnTimeRemainingAuthoritative(0f);
+                    _isRespawning = false;
+                    _respawnCoroutine = null;
+                    yield break;
+                }
                 remaining = Mathf.Max(0f, remaining - Time.deltaTime);
                 _localRespawnTimeRemaining = remaining;
 
@@ -925,6 +1278,15 @@ namespace Scorched.Player
             PushHudUpdate();
         }
 
+        [Rpc(SendTo.Everyone)]
+        private void NotifyCombatKillProgressionClientRpc(ulong killerClientId)
+        {
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.LocalClientId == killerClientId)
+            {
+                Scorched.Backend.ScorchedFirebaseManager.Instance?.RecordCombatKillProgression();
+            }
+        }
+
         [Rpc(SendTo.Owner)]
         private void RespawnTeleportOwnerRpc(Vector3 spawnPos, Quaternion spawnRot)
         {
@@ -966,6 +1328,7 @@ namespace Scorched.Player
             _playerMovement?.OnHealthControllerRespawned();
             _weaponController?.ResetWeaponAfterRespawn();
             _perspectiveController?.HandleLifeStateChanged(PlayerLifeState.Alive);
+            _flashlightController?.ResetFlashlightAfterRespawn();
 
             ApplyLifeStateEffects(PlayerLifeState.Alive);
             PushHudUpdate();
@@ -973,9 +1336,29 @@ namespace Scorched.Player
             Debug.Log($"[Lifecycle] Player {OwnerClientId} respawned in-place at {spawnPos} with {_maxHealth:F0} HP.");
         }
 
+        private void RecordLocalLifecycleCareerTelemetry(PlayerLifeState previous, PlayerLifeState current)
+        {
+            if (IsSpawned && !IsOwner) return;
+            var fb = Scorched.Backend.ScorchedFirebaseManager.Instance;
+            if (fb == null) return;
+
+            if (previous != PlayerLifeState.Dead && current == PlayerLifeState.Dead)
+            {
+                var haz = Scorched.Survival.HeatwaveHazardManager.Instance;
+                int wave = haz != null ? haz.CurrentWaveNumber : 1;
+                string mode = haz != null && haz.IsMonsoonMode ? "MONSOON DELUGE" : "SOLAR DROUGHT";
+                fb.RecordPlayerDeathProgression(wave, mode);
+            }
+            else if (previous == PlayerLifeState.Downed && current == PlayerLifeState.Alive)
+            {
+                fb.RecordPlayerRevivedProgression();
+            }
+        }
+
         private void NotifyTransitionLocal(PlayerLifeState previous, PlayerLifeState current)
         {
             ApplyLifeStateEffects(current);
+            RecordLocalLifecycleCareerTelemetry(previous, current);
             OnLifeStateChanged?.Invoke(previous, current);
             PushHudUpdate();
         }
@@ -983,6 +1366,7 @@ namespace Scorched.Player
         private void HandleStateChanged(PlayerLifeState previous, PlayerLifeState current)
         {
             ApplyLifeStateEffects(current);
+            RecordLocalLifecycleCareerTelemetry(previous, current);
             OnLifeStateChanged?.Invoke(previous, current);
             PushHudUpdate();
         }
@@ -1039,6 +1423,7 @@ namespace Scorched.Player
             // Force immediate animation transition and movement/perspective locks on ALL clients
             _playerMovement?.NotifyLifeStateChanged(state);
             _perspectiveController?.HandleLifeStateChanged(state);
+            _flashlightController?.HandleLifeStateChanged(state);
         }
 
         private void PushHudUpdate()

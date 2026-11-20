@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_Flashlight_VolumetricBeam
+  m_Shader: {fileID: 4800000, guid: 002891ce10eeaad46a560c155819c53e, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _DustTex:
+        m_Texture: {fileID: 2800000, guid: 61e5bab5e1c68094aa5d08f72631ce60, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AxialEndPower: 1.35
+    - _AxialStartFade: 0.08
+    - _BeamClipFrac: 1
+    - _DepthSoftness: 1.45
+    - _DustContrast: 0.5
+    - _FresnelPower: 1.85
+    - _Intensity: 0.68
+    - _NearFadeEnd: 0.85
+    - _NearFadeStart: 0.2
+    - _SmokeDensity: 1
+    m_Colors:
+    - _BeamColor: {r: 1, g: 0.95, b: 0.86, a: 1}
+    - _DustScale: {r: 1.8, g: 3.2, b: 0.14, a: 0.22}
+    - _OuterColor: {r: 0.75, g: 0.88, b: 1, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

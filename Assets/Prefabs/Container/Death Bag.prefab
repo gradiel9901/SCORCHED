@@ -90,8 +90,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.85, y: 0.85, z: 0.85}
-  m_Center: {x: -0.0030133873, y: 0.425, z: -0.048958123}
+  m_Size: {x: 0.30761904, y: 0.46829358, z: 0.4540453}
+  m_Center: {x: -0.0030133873, y: 0.23481251, z: -0.048958093}
 --- !u!114 &5974077358451903563
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -133,7 +133,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Scorched.Inventory.LootContainerInteractable
   ShowTopMostFoldoutHeaderGroup: 1
   _containerType: 3
+  _districtType: 3
   _scavengeHoldDuration: 0
+  _highlightOverlayMaterial: {fileID: 0}
   _startsDescending: 0
   _descentSpeed: 8
   _targetGroundY: 0

@@ -1,0 +1,39 @@
+{
+  "rules": {
+    "users": {
+      ".read": true,
+      "$uid": {
+        ".read": true,
+        ".write": true
+      }
+    },
+    "leaderboard": {
+      ".read": true,
+      "$uid": {
+        ".write": true
+      }
+    },
+    "transactions": {
+      ".read": true,
+      ".write": true,
+      "$txId": {
+        ".read": true,
+        ".write": true
+      }
+    },
+    "serverConfig": {
+      ".read": true,
+      "season1": {
+        ".write": true
+      }
+    },
+    "activeRooms": {
+      ".read": true,
+      ".write": true,
+      "$roomId": {
+        ".read": true,
+        ".write": true
+      }
+    }
+  }
+}

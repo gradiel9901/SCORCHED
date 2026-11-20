@@ -1,0 +1,37 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_GhostRiderHellfire
+  m_Shader: {fileID: 4800000, guid: 7590eb129f8ed4d41b801e6f6427faa0, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _AlphaScale: 0.55
+    - _FlameSpeed: 3.6
+    - _SwayAmplitude: 0.022
+    - _Turbulence: 6.2
+    m_Colors:
+    - _CoreColor: {r: 3.6, g: 2.1, b: 0.45, a: 1}
+    - _MidColor: {r: 3.2, g: 0.68, b: 0.04, a: 1}
+    - _OuterColor: {r: 1.4, g: 0.1, b: 0.01, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

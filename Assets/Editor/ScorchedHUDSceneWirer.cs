@@ -42,7 +42,7 @@ namespace Scorched.EditorTools
             }
 
             // Remove any stray pre-placed L4DHUDManager in scene
-            foreach (var oldHud in Object.FindObjectsByType<L4DHUDManager>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var oldHud in Object.FindObjectsByType<L4DHUDManager>(FindObjectsInactive.Include))
             {
                 if (oldHud != null)
                 {
@@ -99,11 +99,11 @@ namespace Scorched.EditorTools
                             arcSprite && sunSprite && shadeSprite && dropSprite && vigSprite;
 
             // Disable debug perspective banner on any scene-placed Player too
-            foreach (var persp in Object.FindObjectsByType<FPSPerspectiveController>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var persp in Object.FindObjectsByType<FPSPerspectiveController>(FindObjectsInactive.Include))
             {
                 DisablePerspectiveBanner(persp);
             }
-            foreach (var pm in Object.FindObjectsByType<PlayerMovement>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var pm in Object.FindObjectsByType<PlayerMovement>(FindObjectsInactive.Include))
             {
                 EnsurePlayerHudDependencies(pm.gameObject, "scene");
             }

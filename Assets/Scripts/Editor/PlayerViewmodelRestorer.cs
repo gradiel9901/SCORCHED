@@ -2243,7 +2243,7 @@ namespace Scorched.EditorTools
         public static string FindPipesNearOrigin()
         {
             var sb = new StringBuilder();
-            var objs = GameObject.FindObjectsByType<Transform>(FindObjectsSortMode.None)
+            var objs = GameObject.FindObjectsByType<Transform>()
                 .Where(t => Vector3.Distance(t.position, Vector3.zero) < 20f);
             foreach (var o in objs)
             {
@@ -2320,7 +2320,7 @@ namespace Scorched.EditorTools
             }
 
             // Find all Trail/Track objects in scene
-            var allTrails = GameObject.FindObjectsByType<Transform>(FindObjectsSortMode.None).Where(t => t.name.IndexOf("trail", StringComparison.OrdinalIgnoreCase) >= 0 || t.name.IndexOf("track", StringComparison.OrdinalIgnoreCase) >= 0);
+            var allTrails = GameObject.FindObjectsByType<Transform>().Where(t => t.name.IndexOf("trail", StringComparison.OrdinalIgnoreCase) >= 0 || t.name.IndexOf("track", StringComparison.OrdinalIgnoreCase) >= 0);
             sb.AppendLine("--- Trail / Track transforms in scene ---");
             foreach (var tr in allTrails.Take(15))
             {
@@ -2963,14 +2963,14 @@ namespace Scorched.EditorTools
 
             sb.AppendLine($"Cam: worldPos={cam.transform.position}, fwd={cam.transform.forward}");
 
-            var smrs = UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var smrs = UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Include);
             sb.AppendLine($"Total SMRs in scene: {smrs.Length}");
             foreach (var smr in smrs)
             {
                 sb.AppendLine($"  SMR: '{smr.name}' (parent='{smr.transform.parent?.name}'), enabled={smr.enabled}, goActive={smr.gameObject.activeInHierarchy}, shadowMode={smr.shadowCastingMode}, boundsCenter={smr.bounds.center}, vpCenter={cam.WorldToViewportPoint(smr.bounds.center)}");
             }
 
-            var mrs = UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var mrs = UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include);
             sb.AppendLine($"Total MeshRenderers in scene: {mrs.Length}");
             foreach (var mr in mrs)
             {
@@ -3270,7 +3270,7 @@ namespace Scorched.EditorTools
             int w = 1920;
             int h = 1080;
             // Flush Edit-Mode SkinnedMeshRenderer bone buffers before offscreen cam.Render()
-            foreach (var smr in UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            foreach (var smr in UnityEngine.Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Exclude))
             {
                 if (smr != null && smr.enabled)
                 {

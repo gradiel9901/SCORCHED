@@ -20,7 +20,7 @@ namespace Scorched.Survival
             _allShades.RemoveAll(s => s == null);
             if (_allShades.Count == 0)
             {
-                var found = Object.FindObjectsByType<ShadeZoneBuilding>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                var found = Object.FindObjectsByType<ShadeZoneBuilding>(FindObjectsInactive.Exclude);
                 for (int i = 0; i < found.Length; i++)
                 {
                     if (found[i] != null && !_allShades.Contains(found[i]))
@@ -43,6 +43,23 @@ namespace Scorched.Survival
             }
             return null;
         }
+
+        public static float LowestFoundationMinY
+        {
+            get
+            {
+                float minY = float.MaxValue;
+                for (int i = 0; i < _allShades.Count; i++)
+                {
+                    ShadeZoneBuilding s = _allShades[i];
+                    if (s != null && s.FoundationMinY < minY)
+                    {
+                        minY = s.FoundationMinY;
+                    }
+                }
+                return minY < float.MaxValue ? minY : 5.0f;
+            }
+        }
         #endregion
 
         #region Inspector & Public Properties
@@ -52,6 +69,11 @@ namespace Scorched.Survival
         [SerializeField] private float _maxDurability = 100f;
         [SerializeField] private float _baseBurnRate = 2.0f;
         [SerializeField] private float _crowdingBurnPerPlayer = 3.5f;
+
+        [Header("Flood Elevation & Water Contact")]
+        [SerializeField] private float _foundationMinY;
+        [SerializeField] private float _floorElevationY;
+        [SerializeField] private bool _hasComputedElevationBounds;
 
         [Header("Trigger Volume Reference")]
         [SerializeField] private BoxCollider _triggerVolume;
@@ -88,7 +110,37 @@ namespace Scorched.Survival
         public float DurabilityNormalized => Mathf.Clamp01(CurrentDurability / Mathf.Max(1f, _maxDurability));
         public bool IsDestroyed => CurrentDurability <= 0f;
         public bool IsTargetedByHeatwave { get; private set; }
+        public bool ProvidesSafeShelter => !IsDestroyed && !IsTargetedByHeatwave;
         public BoxCollider TriggerVolume => _triggerVolume;
+
+        public float FoundationMinY
+        {
+            get
+            {
+                if (!_hasComputedElevationBounds)
+                {
+                    ComputeElevationBounds();
+                }
+                return _foundationMinY;
+            }
+        }
+
+        public float FloorElevationY
+        {
+            get
+            {
+                if (!_hasComputedElevationBounds)
+                {
+                    ComputeElevationBounds();
+                }
+                return _floorElevationY;
+            }
+        }
+
+        public bool IsTouchedByFlood(float currentFloodWaterY)
+        {
+            return (currentFloodWaterY + 0.20f) >= FoundationMinY;
+        }
 
         public readonly HashSet<ulong> OccupantClientIds = new HashSet<ulong>();
         public int OccupantCount => OccupantClientIds.Count;
@@ -122,6 +174,96 @@ namespace Scorched.Survival
 
             EnsureTriggerSetup();
             CacheRenderersAndColliders();
+            if (!_hasComputedElevationBounds)
+            {
+                ComputeElevationBounds();
+            }
+        }
+
+        private void OnValidate()
+        {
+            if (!Application.isPlaying)
+            {
+                EnsureTriggerSetup();
+                ComputeElevationBounds();
+            }
+        }
+
+        [ContextMenu("Bake Elevation Bounds")]
+        public void ComputeElevationBounds()
+        {
+            Terrain ter = Terrain.activeTerrain;
+            bool hasTerrain = ter != null && ter.terrainData != null;
+            float minTerrainY = float.MaxValue;
+
+            if (_triggerVolume != null)
+            {
+                Bounds tb = _triggerVolume.bounds;
+                Vector3[] samples =
+                {
+                    tb.center,
+                    new Vector3(tb.min.x, tb.center.y, tb.min.z),
+                    new Vector3(tb.max.x, tb.center.y, tb.min.z),
+                    new Vector3(tb.min.x, tb.center.y, tb.max.z),
+                    new Vector3(tb.max.x, tb.center.y, tb.max.z)
+                };
+
+                if (hasTerrain)
+                {
+                    for (int i = 0; i < samples.Length; i++)
+                    {
+                        float h = ter.transform.position.y + ter.SampleHeight(samples[i]);
+                        if (h < minTerrainY) minTerrainY = h;
+                    }
+                }
+            }
+            else if (hasTerrain)
+            {
+                minTerrainY = ter.transform.position.y + ter.SampleHeight(transform.position);
+            }
+
+            float lowestPhysicalY = float.MaxValue;
+            var cols = GetComponentsInChildren<Collider>(true);
+            for (int i = 0; i < cols.Length; i++)
+            {
+                Collider c = cols[i];
+                if (c == null || c.isTrigger || c is TerrainCollider || c == _triggerVolume) continue;
+                if (c.bounds.size.sqrMagnitude < 0.0001f) continue;
+                if (c.bounds.min.y < lowestPhysicalY)
+                {
+                    lowestPhysicalY = c.bounds.min.y;
+                }
+            }
+
+            if (lowestPhysicalY >= float.MaxValue * 0.5f)
+            {
+                var rends = GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < rends.Length; i++)
+                {
+                    Renderer r = rends[i];
+                    if (r == null || r is ParticleSystemRenderer) continue;
+                    if (r.bounds.size.sqrMagnitude < 0.0001f) continue;
+                    if (r.bounds.min.y < lowestPhysicalY)
+                    {
+                        lowestPhysicalY = r.bounds.min.y;
+                    }
+                }
+            }
+
+            if (lowestPhysicalY >= float.MaxValue * 0.5f)
+            {
+                lowestPhysicalY = _triggerVolume != null ? _triggerVolume.bounds.min.y : transform.position.y;
+            }
+
+            _foundationMinY = hasTerrain && minTerrainY < float.MaxValue * 0.5f
+                ? Mathf.Max(minTerrainY - 0.10f, lowestPhysicalY)
+                : lowestPhysicalY;
+
+            _floorElevationY = _triggerVolume != null
+                ? Mathf.Max(_foundationMinY, _triggerVolume.bounds.min.y + 0.05f)
+                : _foundationMinY;
+
+            _hasComputedElevationBounds = true;
         }
 
         private void OnDestroy()
@@ -244,6 +386,11 @@ namespace Scorched.Survival
         /// </summary>
         public void TickDurabilityDecayServer(float dt)
         {
+            if (HeatwaveHazardManager.IsPveNoFloodMode)
+            {
+                return;
+            }
+
             if (!IsTargetedByHeatwave || IsDestroyed || dt <= 0f)
             {
                 return;
@@ -252,6 +399,31 @@ namespace Scorched.Survival
             float decayRate = _baseBurnRate + (OccupantClientIds.Count * _crowdingBurnPerPlayer);
             float next = Mathf.Max(0f, CurrentDurability - decayRate * dt);
             ApplySyncState(next, true);
+        }
+
+        /// <summary>
+        /// Server/offline authoritative structural damage dealt directly by PVE zombies attacking this hangar.
+        /// </summary>
+        public void ApplyZombieDamageServer(float damage)
+        {
+            if (IsDestroyed || damage <= 0f) return;
+
+            // THE TOWER modifier: Hangars have increased integrity (+67% effective integrity / -40% incoming damage)
+            if (ScorchedMatchModifierManager.IsModifierActive(MatchModifierId.TheTower))
+            {
+                damage *= 0.60f;
+            }
+
+            bool wasDestroyed = IsDestroyed;
+            float next = Mathf.Max(0f, CurrentDurability - damage);
+            // In PVE No-Flood mode, zombie attacks reduce structural durability without false-flagging intact hangars as sun-targeted!
+            bool keepTargeted = HeatwaveHazardManager.IsPveNoFloodMode ? false : (IsTargetedByHeatwave && next > 0f);
+            ApplySyncState(next, keepTargeted);
+
+            if (!wasDestroyed && IsDestroyed)
+            {
+                Scorched.Combat.FactionManager.Instance?.EvaluatePveAllHangarsDestroyedAuthoritative();
+            }
         }
 
         public void ApplySyncState(float syncedDurability, bool isTargeted)
@@ -355,6 +527,7 @@ namespace Scorched.Survival
         private void UpdateTargetedWarningVisuals()
         {
             float damage01 = 1f - DurabilityNormalized;
+            bool isMonsoon = MonsoonDelugeController.IsMonsoonActive;
             float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * Mathf.Lerp(4f, 11f, damage01));
             float blend = Mathf.Lerp(0.18f, 0.58f, damage01) + (pulse * 0.22f);
 
@@ -363,8 +536,23 @@ namespace Scorched.Survival
                 Renderer r = _roofRenderers[i];
                 if (r == null || !r.enabled) continue;
                 Color baseCol = _originalColors.TryGetValue(r, out Color orig) ? orig : Color.white;
-                Color tinted = Color.Lerp(baseCol, _targetedWarningTint, Mathf.Clamp01(blend));
-                ApplyColorPropertyBlock(r, tinted);
+                Color targetWarning = isMonsoon
+                    ? new Color(0.18f, 0.25f, 0.28f, 1f) // Waterlogged wet mud seepage tint
+                    : _targetedWarningTint;
+                Color tinted = Color.Lerp(baseCol, targetWarning, Mathf.Clamp01(blend));
+                ApplyColorPropertyBlock(r, tinted, isMonsoon ? damage01 : 0f);
+            }
+
+            if (isMonsoon)
+            {
+                for (int i = 0; i < _structureRenderers.Count; i++)
+                {
+                    Renderer r = _structureRenderers[i];
+                    if (r == null || !r.enabled) continue;
+                    Color baseCol = _originalColors.TryGetValue(r, out Color orig) ? orig : Color.white;
+                    Color wetDark = Color.Lerp(baseCol, new Color(0.16f, 0.21f, 0.24f, 1f), Mathf.Clamp01(damage01 * 0.72f));
+                    ApplyColorPropertyBlock(r, wetDark, damage01);
+                }
             }
         }
 
@@ -372,12 +560,18 @@ namespace Scorched.Survival
         {
             _appliedDestroyedVisuals = destroyed;
 
-            // Remove roof/canopy cover visually & physically when shade burns away
-            for (int i = 0; i < _roofRenderers.Count; i++)
+            bool isPveCollapse = destroyed && (HeatwaveHazardManager.IsPveNoFloodMode || MonsoonDelugeController.IsPveNoFloodActive);
+
+            // Remove roof/canopy cover physically immediately; only hide visually right away outside PVE
+            // (PVE breaking animation animates and tears the roof panels progressively)
+            if (!isPveCollapse)
             {
-                if (_roofRenderers[i] != null)
+                for (int i = 0; i < _roofRenderers.Count; i++)
                 {
-                    _roofRenderers[i].enabled = !destroyed;
+                    if (_roofRenderers[i] != null)
+                    {
+                        _roofRenderers[i].enabled = !destroyed;
+                    }
                 }
             }
             for (int i = 0; i < _roofColliders.Count; i++)
@@ -390,8 +584,19 @@ namespace Scorched.Survival
 
             if (destroyed)
             {
-                // Cinematic Ash Disintegration & Interior Loot Incineration
-                ScorchedAshCollapseController.TriggerCollapse(this);
+                if (HeatwaveHazardManager.IsPveNoFloodMode || MonsoonDelugeController.IsPveNoFloodActive)
+                {
+                    ScorchedPveHangarCollapseController.TriggerCollapse(this);
+                }
+                else if (MonsoonDelugeController.IsMonsoonActive)
+                {
+                    ScorchedFloodCollapseController.TriggerCollapse(this);
+                }
+                else
+                {
+                    // Cinematic Ash Disintegration & Interior Loot Incineration
+                    ScorchedAshCollapseController.TriggerCollapse(this);
+                }
 
                 for (int i = 0; i < _structureRenderers.Count; i++)
                 {
@@ -420,12 +625,17 @@ namespace Scorched.Survival
             }
         }
 
-        private void ApplyColorPropertyBlock(Renderer r, Color c)
+        private static readonly int CrackIntensityId = Shader.PropertyToID("_CrackIntensity");
+        private static readonly int WaterlogLevelId = Shader.PropertyToID("_WaterlogLevel");
+
+        private void ApplyColorPropertyBlock(Renderer r, Color c, float fractureProgress = 0f)
         {
             if (r == null || _propBlock == null) return;
             r.GetPropertyBlock(_propBlock);
             _propBlock.SetColor(BaseColorId, c);
             _propBlock.SetColor(ColorId, c);
+            _propBlock.SetFloat(CrackIntensityId, fractureProgress);
+            _propBlock.SetFloat(WaterlogLevelId, fractureProgress);
             r.SetPropertyBlock(_propBlock);
         }
 

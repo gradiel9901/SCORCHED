@@ -162,12 +162,18 @@ namespace Scorched.UI
                 Vector3 vel = pm.WorldVelocity;
                 vel.y = 0f;
                 bool isCrawling = candidate.LifeState == PlayerLifeState.Downed && candidate.DownedMoving;
-                if (vel.sqrMagnitude <= _minMoveSpeedSq && !isCrawling)
+                bool isJumpingMove = !pm.IsGrounded && vel.sqrMagnitude > 0.05f;
+                if (vel.sqrMagnitude <= _minMoveSpeedSq && !isCrawling && !isJumpingMove)
                 {
                     continue;
                 }
 
                 float detectionRange = DetermineDetectionRange(candidate, pm);
+                if (detectionRange <= 0f)
+                {
+                    continue;
+                }
+
                 Vector3 candidatePos = candidate.transform.position;
                 Vector3 delta = new Vector3(candidatePos.x - localFlatPos.x, 0f, candidatePos.z - localFlatPos.z);
                 float dist = delta.magnitude;
@@ -236,19 +242,49 @@ namespace Scorched.UI
             }
         }
 
+        /// <summary>
+        /// Evaluates the acoustic radar detection radius (in meters) for a moving player.
+        /// Grounded crouching returns 0 (undetected stealth), while standing jog/run and jumping while moving remain detectable.
+        /// </summary>
+        public static float EvaluateAcousticDetectionRange(
+            bool isDowned,
+            bool isCrouching,
+            bool isGrounded,
+            bool isSprintingOrRunning,
+            float walkRange,
+            float sprintRange,
+            float crawlRange)
+        {
+            if (isDowned)
+            {
+                return crawlRange;
+            }
+
+            if (isGrounded && isCrouching)
+            {
+                return 0f;
+            }
+
+            if (!isGrounded)
+            {
+                return isSprintingOrRunning ? sprintRange : walkRange;
+            }
+
+            return isSprintingOrRunning ? sprintRange : walkRange;
+        }
+
         private float DetermineDetectionRange(PlayerHealthController health, PlayerMovement pm)
         {
-            if (health.LifeState == PlayerLifeState.Downed || pm.IsCrouching)
-            {
-                return _crouchCrawlRange;
-            }
-
-            if (pm.IsSprinting || pm.CurrentLocomotion == LocomotionState.Running)
-            {
-                return _sprintRange;
-            }
-
-            return _walkRange;
+            bool isDowned = health.LifeState == PlayerLifeState.Downed;
+            bool isSprintingOrRunning = pm.IsSprinting || pm.CurrentLocomotion == LocomotionState.Running;
+            return EvaluateAcousticDetectionRange(
+                isDowned,
+                pm.IsCrouching,
+                pm.IsGrounded,
+                isSprintingOrRunning,
+                _walkRange,
+                _sprintRange,
+                _crouchCrawlRange);
         }
 
         private bool TryResolveLocalReference(out Vector3 flatPos, out Vector3 flatForward, out PlayerHealthController localHealth)

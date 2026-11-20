@@ -151,8 +151,9 @@ namespace Scorched.Inventory
             RefreshFromInventory();
         }
 
-        private void OnDestroy()
+        public override void OnDestroy()
         {
+            base.OnDestroy();
             UnsubscribeInventory();
         }
 
@@ -184,7 +185,7 @@ namespace Scorched.Inventory
                 return;
             }
 
-            if (ScorchedInputGates.IsInventoryOpen || MainMenuUIManager.IsMenuOpen) return;
+            if (ScorchedInputGates.IsGameplayBlocked || MainMenuUIManager.IsMenuOpen) return;
             if (Time.frameCount == ScorchedInputGates.LastUiClosedFrame) return;
 
             PollHotbarInputs();
@@ -201,10 +202,10 @@ namespace Scorched.Inventory
             var keyboard = Keyboard.current;
             if (keyboard != null)
             {
-                pressed1 = keyboard.digit1Key.wasPressedThisFrame;
-                pressed2 = keyboard.digit2Key.wasPressedThisFrame;
-                pressed3 = keyboard.digit3Key.wasPressedThisFrame;
-                pressed4 = keyboard.digit4Key.wasPressedThisFrame;
+                pressed1 = Scorched.Settings.ScorchedSettingsManager.WasActionPressedThisFrame(keyboard, Scorched.Settings.ScorchedKeyAction.Hotbar1);
+                pressed2 = Scorched.Settings.ScorchedSettingsManager.WasActionPressedThisFrame(keyboard, Scorched.Settings.ScorchedKeyAction.Hotbar2);
+                pressed3 = Scorched.Settings.ScorchedSettingsManager.WasActionPressedThisFrame(keyboard, Scorched.Settings.ScorchedKeyAction.Hotbar3);
+                pressed4 = Scorched.Settings.ScorchedSettingsManager.WasActionPressedThisFrame(keyboard, Scorched.Settings.ScorchedKeyAction.Hotbar4);
             }
 
             var mouse = Mouse.current;
@@ -226,7 +227,20 @@ namespace Scorched.Inventory
 
             if (pressed1)
             {
-                SelectSlot(HotbarSlotType.Weapon);
+                if (_activeSlot == HotbarSlotType.Weapon)
+                {
+                    GetComponent<Scorched.Combat.PlayerMeleeController>()?.ToggleManualKnife();
+                }
+                else
+                {
+                    SelectSlot(HotbarSlotType.Weapon);
+                }
+                return;
+            }
+
+            if (mouse != null && _activeSlot == HotbarSlotType.Weapon && Mathf.Abs(mouse.scroll.ReadValue().y) > 0.1f)
+            {
+                GetComponent<Scorched.Combat.PlayerMeleeController>()?.ToggleManualKnife();
                 return;
             }
 

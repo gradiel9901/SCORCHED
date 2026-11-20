@@ -1,0 +1,75 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_HyperRealisticFlood
+  m_Shader: {fileID: 4800000, guid: ef13587325aa7544c93af82cced3672b, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BowWakeFoamMap:
+        m_Texture: {fileID: 2800000, guid: 65af677c0dc100649822714c7d2678bf, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _FoamMap:
+        m_Texture: {fileID: 2800000, guid: 5902036284a9d7e4192e8fec0064fec6, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _NormalMapA:
+        m_Texture: {fileID: 2800000, guid: 180a77378911ab64fa75b54afca6206c, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _NormalMapB:
+        m_Texture: {fileID: 2800000, guid: 0a4bcdb7811ac8444aafa2f724202244, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _RainRippleMap:
+        m_Texture: {fileID: 2800000, guid: 8eb1be27795d21c48812ccfa10b2836c, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _DepthAbsorption: 0.78
+    - _FoamDepth: 0.72
+    - _FoamIntensity: 1.35
+    - _FoamScale: 0.22
+    - _FresnelPower: 3.6
+    - _LightningFlashIntensity: 0
+    - _NormalScaleA: 0.13
+    - _NormalScaleB: 0.28
+    - _NormalStrength: 1.05
+    - _RainIntensity: 0
+    - _RainRippleScale: 0.42
+    - _RefractionStrength: 0.032
+    - _SpecularIntensity: 1.65
+    - _SpecularPower: 72
+    - _WakeIntensity: 1.85
+    - _WaveAmplitude: 0.125
+    - _WaveFrequency: 0.52
+    - _WaveSpeed: 1.85
+    m_Colors:
+    - _DeepColor: {r: 0.10, g: 0.145, b: 0.155, a: 0.92}
+    - _FoamColor: {r: 0.80, g: 0.84, b: 0.85, a: 1}
+    - _LightningColor: {r: 0.72, g: 0.88, b: 1, a: 1}
+    - _LightningWorldDir: {r: 0.3, g: 0.8, b: 0.4, a: 0}
+    - _ShallowColor: {r: 0.27, g: 0.24, b: 0.19, a: 0.62}
+    - _SkyReflectColor: {r: 0.34, g: 0.44, b: 0.54, a: 1}
+    - _WindDirection: {r: 0.85, g: 0.52, b: 0, a: 0}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

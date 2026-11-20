@@ -136,7 +136,7 @@ namespace Scorched.EditorTools
         private static void VerifySceneGameplayIntegrations(StringBuilder log)
         {
             // 1. Shade safe-zones
-            var shadeBuildings = UnityEngine.Object.FindObjectsByType<ShadeZoneBuilding>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var shadeBuildings = UnityEngine.Object.FindObjectsByType<ShadeZoneBuilding>(FindObjectsInactive.Include);
             log.AppendLine($"[Verify] ShadeZoneBuilding instances in scene: {shadeBuildings.Length} (Expect 33)");
 
             // 2. Thermal & Heatwave Controller
@@ -155,7 +155,7 @@ namespace Scorched.EditorTools
             log.AppendLine($"[Verify] ScorchedHUDController: {(hud != null ? "Found" : "Missing")}");
 
             // 4. GloveTightColliders count
-            var gloveColliders = UnityEngine.Object.FindObjectsByType<GloveTightCollider>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var gloveColliders = UnityEngine.Object.FindObjectsByType<GloveTightCollider>(FindObjectsInactive.Include);
             int totalBound = 0;
             foreach (var g in gloveColliders) totalBound += g.BoundCount;
             log.AppendLine($"[Verify] GloveTightCollider hosts: {gloveColliders.Length}, Total bound colliders: {totalBound}");

@@ -31,7 +31,8 @@ namespace Scorched.Player
         None = 0,
         Jumping = 1,
         SprintJump = 2,
-        FiringRifle = 3
+        FiringRifle = 3,
+        ReloadRifle = 4
     }
 
     /// <summary>
@@ -173,6 +174,15 @@ namespace Scorched.Player
         private Vector3 _proceduralCameraOffset = Vector3.zero;
         private Vector3 _proceduralCameraRotationOffset = Vector3.zero;
 
+        // Smooth 2nd-order spring-damper camera recoil state (prevents single-frame jump/teleporting)
+        private Vector3 _recoilCamCurrent = Vector3.zero;
+        private Vector3 _recoilCamVelocity = Vector3.zero;
+        private Vector2 _recoilClimbTarget = Vector2.zero;
+        private Vector2 _recoilClimbApplied = Vector2.zero;
+        private int _recoilBurstCount = 0;
+        private float _recoilBurstResetTimer = 0f;
+        private float _smoothedDynamicClearance = 0f;
+
         public Vector3 ProceduralCameraOffset
         {
             get => _proceduralCameraOffset;
@@ -293,9 +303,24 @@ namespace Scorched.Player
 
         private float _attackTimer = 0.0f;
         private float _lastFireTime = 0.0f;
+        private float _remoteAirborneTimer = 0.0f;
+        private float _remoteReloadTimer = 0.0f;
+        private bool _wasWeaponDrawnRemote = false;
+        private Scorched.Combat.PlayerMeleeController _meleeController;
 
         private int _currentAnimationHash;
         private LocomotionState _currentLocomotion = LocomotionState.Idle;
+
+        // Monsoon Flood Wading Momentum & Camera Sway State
+        private Vector3 _smoothedHorizontalVelocity;
+        private float _currentWaterDepth;
+        private float _wadePhase;
+        private float _wadeWeight;
+        private float _wadeRollDeg;
+        private float _wadeDipMeters;
+        private AudioSource _wadeSplashSource;
+        private AudioClip _wadeSplashClip;
+        private int _lastWadeHalfCycle = int.MinValue;
 
         // Procedural spine aiming bones & layer state
         private Transform _spineBone;
@@ -304,6 +329,7 @@ namespace Scorched.Player
         private float _smoothedAimPitch;
         private bool _hasUpperBodyLayer;
         private bool _hasIsFiringParam;
+        private bool _wasCursorBlockedLastFrame;
         private FPSPerspectiveController _perspectiveController;
         #endregion
 
@@ -360,6 +386,10 @@ namespace Scorched.Player
         public bool IsCrouching => _isCrouching;
         public bool IsAirborne => _isAirborne;
         public bool IsSprintJumpActive => _isSprintJumpActive;
+        public float CurrentWaterSubmersionDepth => _currentWaterDepth;
+        public float WadeRollDegrees => _wadeRollDeg;
+        public float WadeDipMeters => _wadeDipMeters;
+        public float WadePhase => _wadePhase;
         public LocomotionState CurrentLocomotion => _currentLocomotion;
         public Vector3 WorldVelocity => _smoothedWorldVelocity;
         public float CurrentStamina => _currentStamina;
@@ -368,6 +398,35 @@ namespace Scorched.Player
         public bool IsDead => _healthController != null ? _healthController.IsDead : (_currentHealth <= 0f);
         public PlayerHealthController HealthController => _healthController;
         public bool IsAttacking => _attackTimer > 0f;
+        public bool IsMeleeSwinging { get; set; }
+        public bool HideOriginalHeadForHelmet { get; set; }
+        public bool IsSimulatedBotAgent { get; set; }
+
+        public void ClearAnimationHashCache()
+        {
+            _currentAnimationHash = 0;
+        }
+
+        public bool TryConsumeStamina(float amount)
+        {
+            if (amount <= 0f) return true;
+            if (_currentStamina < amount)
+            {
+                if (!IsSpawned || IsOwner)
+                {
+                    Scorched.UI.ScorchedHUDController.Instance?.FlashStaminaLow();
+                }
+                return false;
+            }
+
+            _currentStamina = Mathf.Max(0f, _currentStamina - amount);
+            if (!IsSpawned || IsOwner)
+            {
+                Scorched.UI.ScorchedHUDController.Instance?.UpdateStamina(_currentStamina, _maxStamina);
+                Scorched.UI.L4DHUDManager.Instance?.UpdateStamina(_currentStamina, _maxStamina);
+            }
+            return true;
+        }
 
         private FPSPerspectiveController EnsurePerspectiveController()
         {
@@ -383,13 +442,124 @@ namespace Scorched.Player
         public float NearClipPlane { get => _nearClipPlane; set => _nearClipPlane = value; }
         public float FieldOfViewProperty { get => _fieldOfView; set => _fieldOfView = value; }
 
+        public void AddWeaponRecoilCameraKick(float pitchUpDegrees, float yawJitterDegrees)
+        {
+            float stimPitch = Mathf.Max(0.25f, pitchUpDegrees);
+            float m = stimPitch / 2.4f;
+            float adsWeight = (_perspectiveController != null) ? _perspectiveController.CurrentAdsWeight : 0f;
+            AddWeaponRecoilCameraKickWithAds(m, adsWeight, yawJitterDegrees);
+        }
+
+        /// <summary>
+        /// Injects velocity-driven AK-47 spring-damper camera recoil impulse and smooth climb progression.
+        /// Eliminates instantaneous single-frame camera pitch/yaw teleporting.
+        /// </summary>
+        public void AddWeaponRecoilCameraKickWithAds(float stabilizerMultiplier, float adsWeight, float explicitYawBias = float.NaN)
+        {
+            float m = Mathf.Clamp(stabilizerMultiplier, 0.2f, 2.0f);
+            float ads = Mathf.Clamp01(adsWeight);
+
+            if (_recoilBurstResetTimer > 0f)
+            {
+                _recoilBurstCount++;
+            }
+            else
+            {
+                _recoilBurstCount = 1;
+            }
+            _recoilBurstResetTimer = 0.28f;
+
+            // Braced shoulder / cheek-weld in ADS dampens camera shock cleanly
+            float adsScale = Mathf.Lerp(1.0f, 0.66f, ads);
+            float burstPunchScale = _recoilBurstCount <= 2 ? 1.05f : 0.92f;
+
+            // 1. Velocity impulse into damped spring (smooth acceleration peak in ~45ms, crisp recovery)
+            float pitchVelImpulse = -29.0f * m * adsScale * burstPunchScale;
+            float yawPattern = float.IsNaN(explicitYawBias)
+                ? ((_recoilBurstCount <= 4 ? 2.4f : Mathf.Sin(_recoilBurstCount * 1.15f) * 3.8f) + UnityEngine.Random.Range(-2.6f, 2.6f))
+                : (explicitYawBias * 7.5f);
+            float yawVelImpulse = yawPattern * m * adsScale;
+            float rollVelImpulse = UnityEngine.Random.Range(-7.0f, 9.5f) * m * adsScale;
+
+            _recoilCamVelocity += new Vector3(pitchVelImpulse, yawVelImpulse, rollVelImpulse);
+
+            // 2. Smooth sustained climb (pours gradually into _cameraPitch / player yaw rather than jumping frame-0)
+            float climbPitch = 0.48f * m * adsScale;
+            float climbYaw = float.IsNaN(explicitYawBias)
+                ? ((_recoilBurstCount <= 5 ? 0.14f : Mathf.Sin(_recoilBurstCount * 0.9f) * 0.24f) * m * adsScale)
+                : (explicitYawBias * 0.25f * m * adsScale);
+            _recoilClimbTarget.x += climbPitch;
+            _recoilClimbTarget.y += climbYaw;
+        }
+
+        private void UpdateRecoilCameraSpring(float dt)
+        {
+            if (dt <= 0f) return;
+
+            if (_healthController != null && !_healthController.IsAlive)
+            {
+                _recoilCamCurrent = Vector3.zero;
+                _recoilCamVelocity = Vector3.zero;
+                _recoilClimbTarget = Vector2.zero;
+                _recoilClimbApplied = Vector2.zero;
+                _proceduralCameraRotationOffset = Vector3.zero;
+                _recoilBurstCount = 0;
+                _recoilBurstResetTimer = 0f;
+                return;
+            }
+
+            if (_recoilBurstResetTimer > 0f)
+            {
+                _recoilBurstResetTimer = Mathf.Max(0f, _recoilBurstResetTimer - dt);
+                if (_recoilBurstResetTimer <= 0f)
+                {
+                    _recoilBurstCount = 0;
+                }
+            }
+
+            // Sub-step spring integration (max 8.33ms step) for framerate-independent smoothness
+            const float stiffness = 190f;
+            const float damping = 21f;
+            float remaining = Mathf.Min(dt, 0.05f);
+            while (remaining > 0.0001f)
+            {
+                float step = Mathf.Min(remaining, 1f / 120f);
+                Vector3 accel = (-stiffness * _recoilCamCurrent) - (damping * _recoilCamVelocity);
+                _recoilCamVelocity += accel * step;
+                _recoilCamCurrent += _recoilCamVelocity * step;
+                remaining -= step;
+            }
+
+            _recoilCamCurrent.x = Mathf.Clamp(_recoilCamCurrent.x, -7.5f, 2.5f);
+            _recoilCamCurrent.y = Mathf.Clamp(_recoilCamCurrent.y, -4.0f, 4.0f);
+            _recoilCamCurrent.z = Mathf.Clamp(_recoilCamCurrent.z, -3.0f, 3.0f);
+
+            // Smoothly flow sustained climb into _cameraPitch and body yaw over ~75ms
+            float climbAlpha = 1f - Mathf.Exp(-18f * dt);
+            Vector2 nextApplied = Vector2.Lerp(_recoilClimbApplied, _recoilClimbTarget, climbAlpha);
+            Vector2 deltaClimb = nextApplied - _recoilClimbApplied;
+            _recoilClimbApplied = nextApplied;
+
+            if (Mathf.Abs(deltaClimb.x) > 0.0001f)
+            {
+                _cameraPitch = Mathf.Clamp(_cameraPitch - deltaClimb.x, _minPitchAngle, _maxPitchAngle);
+            }
+            if (Mathf.Abs(deltaClimb.y) > 0.0001f)
+            {
+                transform.Rotate(Vector3.up * deltaClimb.y);
+            }
+
+            _proceduralCameraRotationOffset = _recoilCamCurrent;
+        }
+
         /// <summary>
         /// Dynamically updates runtime look sensitivity and camera field of view from settings.
         /// </summary>
         public void ApplySettings(float sensitivity, float fov)
         {
-            _mouseSensitivityX = sensitivity;
-            _mouseSensitivityY = sensitivity;
+            float clampedSens = Mathf.Max(0.1f, sensitivity);
+            _mouseSensitivityX = clampedSens;
+            _mouseSensitivityY = clampedSens;
             _fieldOfView = fov;
             if (_cameraTransform != null)
             {
@@ -441,18 +611,44 @@ namespace Scorched.Player
                 NetworkManager.Singleton.OnClientStarted += OnNetworkStartedCleanupDuplicate;
             }
 
+            if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+            {
+                // Keep cameras and audio listeners off until OnNetworkSpawn confirms IsOwner.
+                SetLocalCameraAndAudioEnabled(false);
+            }
+
             _characterController = GetComponent<CharacterController>();
             if (_characterController != null)
             {
                 _characterController.enabled = true;
+                _characterController.stepOffset = Mathf.Max(_characterController.stepOffset, 0.55f);
             }
 
             _networkTransform = GetComponent<NetworkTransform>();
             _animator = GetComponent<Animator>() ?? GetComponentInChildren<Animator>();
+            if (_animator != null)
+            {
+                _animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                _animator.applyRootMotion = false;
+            }
             _healthController = GetComponent<PlayerHealthController>();
             _weaponHandler = GetComponent<PlayerWeaponHandler>();
             _networkWeaponController = GetComponent<NetworkWeaponController>();
+            _meleeController = GetComponent<Scorched.Combat.PlayerMeleeController>();
             _thermalController = GetComponent<Scorched.Survival.PlayerThermalController>();
+            if (GetComponent<Scorched.Survival.FloodWaterInteractor>() == null)
+            {
+                gameObject.AddComponent<Scorched.Survival.FloodWaterInteractor>();
+            }
+            if (GetComponent<Scorched.UI.PlayerOverheadNameplate>() == null)
+            {
+                gameObject.AddComponent<Scorched.UI.PlayerOverheadNameplate>();
+            }
+            if (GetComponent<PlayerHelmetCosmeticController>() == null)
+            {
+                gameObject.AddComponent<PlayerHelmetCosmeticController>();
+            }
+            BuildWadeSplashAudio();
             _prevWorldPosition = transform.position;
             _hasPrevWorldPos = true;
             EnsureHeadBone();
@@ -473,7 +669,7 @@ namespace Scorched.Player
             // Load saved input and view settings
             if (PlayerPrefs.HasKey("Scorched_MouseSensitivity"))
             {
-                float sens = PlayerPrefs.GetFloat("Scorched_MouseSensitivity", 2.0f);
+                float sens = Mathf.Max(0.1f, PlayerPrefs.GetFloat("Scorched_MouseSensitivity", 2.0f));
                 _mouseSensitivityX = sens;
                 _mouseSensitivityY = sens;
             }
@@ -491,41 +687,49 @@ namespace Scorched.Player
             }
 
             // Do not activate an unspawned scene player if NetworkManager is already listening with PlayerPrefab
-            if (!IsSpawned && NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && NetworkManager.Singleton.NetworkConfig?.PlayerPrefab != null)
+            if (!IsSimulatedBotAgent && !IsSpawned && NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening && NetworkManager.Singleton.NetworkConfig?.PlayerPrefab != null)
             {
                 _isDuplicateSceneInstance = true;
                 Destroy(gameObject);
                 return;
             }
 
-            // Auto-setup camera and controls whether running in an offline test scene or spawned via NGO
-            SetupCamera();
-            if (!Scorched.UI.MainMenuUIManager.IsMenuOpen)
+            // Only initialize camera, cursor, local CharacterController, and HUD for local/offline owner
+            if ((!IsSpawned || IsOwner) && !IsSimulatedBotAgent)
             {
-                LockCursor();
-            }
-            else
-            {
-                UnlockCursor();
-            }
+                SetupCamera();
+                SetLocalCameraAndAudioEnabled(true);
+                if (!Scorched.UI.MainMenuUIManager.IsMenuOpen)
+                {
+                    LockCursor();
+                }
+                else
+                {
+                    UnlockCursor();
+                }
 
-            if (_characterController != null)
-            {
-                _characterController.enabled = true;
-            }
+                if (_characterController != null)
+                {
+                    _characterController.enabled = true;
+                }
 
-            if (_healthController == null || _healthController.IsAlive)
-            {
-                PlayAnimationDirect(AnimStateIdle, 0f);
-            }
+                if (_healthController == null || _healthController.IsAlive)
+                {
+                    PlayAnimationDirect(AnimStateIdle, 0f);
+                }
 
-            // Initialize tactical HUD for local client
-            if (!IsSpawned || IsOwner)
-            {
                 if (Scorched.UI.ScorchedHUDController.Instance == null && FindAnyObjectByType<Scorched.UI.ScorchedHUDController>() == null)
                 {
                     var hudGo = new GameObject("Scorched_HUD");
                     hudGo.AddComponent<Scorched.UI.ScorchedHUDController>();
+                }
+            }
+            else
+            {
+                SetLocalCameraAndAudioEnabled(false);
+                if (_characterController != null)
+                {
+                    _characterController.enabled = false;
                 }
             }
         }
@@ -544,7 +748,7 @@ namespace Scorched.Player
                 cc.height = _standingHeight;
                 cc.center = _standingCenter;
                 cc.radius = 0.35f;
-                cc.stepOffset = 0.3f;
+                cc.stepOffset = 0.55f;
                 cc.slopeLimit = 45f;
                 cc.minMoveDistance = 0f;
             }
@@ -580,7 +784,8 @@ namespace Scorched.Player
             }
 
             // Eradicate pre-placed scene Player duplicate when Netcode uses PlayerPrefab spawning!
-            if (NetworkManager.Singleton != null &&
+            if (!IsSimulatedBotAgent &&
+                NetworkManager.Singleton != null &&
                 NetworkManager.Singleton.NetworkConfig?.PlayerPrefab != null &&
                 NetworkObject != null &&
                 !NetworkObject.IsPlayerObject)
@@ -593,11 +798,13 @@ namespace Scorched.Player
                 return;
             }
 
-            // Locate existing camera or auto-generate one for the owner
-            SetupCamera();
-
-            if (IsOwner)
+            if (IsOwner && !IsSimulatedBotAgent)
             {
+                // Locate existing camera or auto-generate one strictly for the local owner
+                SetupCamera();
+                bool inCombatScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "MainMenu";
+                SetLocalCameraAndAudioEnabled(inCombatScene);
+
                 // Local player owns input, camera, and physics simulation
                 if (!Scorched.UI.MainMenuUIManager.IsMenuOpen)
                 {
@@ -606,15 +813,6 @@ namespace Scorched.Player
                 else
                 {
                     UnlockCursor();
-                }
-
-                if (_cameraTransform != null)
-                {
-                    var cam = _cameraTransform.GetComponent<Camera>();
-                    if (cam != null) cam.enabled = true;
-
-                    var listener = _cameraTransform.GetComponent<AudioListener>();
-                    if (listener != null) listener.enabled = true;
                 }
 
                 if (_characterController != null)
@@ -664,15 +862,8 @@ namespace Scorched.Player
             }
             else
             {
-                // Remote proxy: disable local viewport and audio listener
-                if (_cameraTransform != null)
-                {
-                    var cam = _cameraTransform.GetComponent<Camera>();
-                    if (cam != null) cam.enabled = false;
-
-                    var listener = _cameraTransform.GetComponent<AudioListener>();
-                    if (listener != null) listener.enabled = false;
-                }
+                // Remote proxy: disable ALL local viewports and audio listeners
+                SetLocalCameraAndAudioEnabled(false);
 
                 // Disable CharacterController on remote proxies to let NetworkTransform interpolate smoothly
                 if (_characterController != null)
@@ -687,15 +878,36 @@ namespace Scorched.Player
                 _networkLocomotionState.OnValueChanged += HandleRemoteLocomotionChanged;
                 _networkIsMovingBackward.OnValueChanged += HandleRemoteBackwardChanged;
 
+                _currentAnimationHash = 0;
+                _isAirborne = false;
+                _isSprintJumpActive = false;
+                _remoteAirborneTimer = 0f;
+                _remoteReloadTimer = 0f;
+                _attackTimer = 0f;
+                _currentLocomotion = (LocomotionState)_networkLocomotionState.Value;
+                _isCrouching = _currentLocomotion == LocomotionState.CrouchIdle || _currentLocomotion == LocomotionState.CrouchedRun;
+
+                if (_animator != null)
+                {
+                    _animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                    _animator.applyRootMotion = false;
+                    _animator.SetFloat(AnimParamSpeedMultiplier, _networkIsMovingBackward.Value ? -1.0f : 1.0f);
+                }
+
+                CheckUpperBodyLayer();
+
                 // Sync initial remote state
                 if (_healthController == null || _healthController.IsAlive)
                 {
-                    ApplyLocomotionAnimation((LocomotionState)_networkLocomotionState.Value, 0.1f);
+                    ApplyLocomotionAnimation(_currentLocomotion, 0f);
                 }
-                if (_animator != null)
+                else
                 {
-                    _animator.SetFloat(AnimParamSpeedMultiplier, _networkIsMovingBackward.Value ? -1.0f : 1.0f);
+                    UpdateAnimationState();
                 }
+
+                _wasWeaponDrawnRemote = _networkWeaponController != null && _networkWeaponController.IsWeaponDrawn;
+                EnsurePerspectiveController()?.RefreshWeaponEquippedState(_networkWeaponController != null && _networkWeaponController.IsWeaponEquipped);
             }
         }
 
@@ -891,14 +1103,45 @@ namespace Scorched.Player
             }
         }
 
+        private void SetLocalCameraAndAudioEnabled(bool enabled)
+        {
+            var cameras = GetComponentsInChildren<Camera>(true);
+            for (int i = 0; i < cameras.Length; i++)
+            {
+                var cam = cameras[i];
+                if (cam == null) continue;
+                cam.enabled = enabled;
+                if (enabled)
+                {
+                    if (_cameraTransform == null || cam.transform == _cameraTransform)
+                    {
+                        cam.gameObject.tag = "MainCamera";
+                    }
+                }
+                else if (cam.CompareTag("MainCamera"))
+                {
+                    cam.gameObject.tag = "Untagged";
+                }
+            }
+
+            var listeners = GetComponentsInChildren<AudioListener>(true);
+            for (int i = 0; i < listeners.Length; i++)
+            {
+                if (listeners[i] != null)
+                {
+                    listeners[i].enabled = enabled;
+                }
+            }
+        }
+
         private void SetupCamera()
         {
             EnsureHeadBone();
 
             if (_cameraTransform == null)
             {
-                // Check if any camera exists in children
-                var existingCam = GetComponentInChildren<Camera>();
+                // Check if any camera exists in children (including disabled prefab cameras)
+                var existingCam = GetComponentInChildren<Camera>(true);
                 if (existingCam != null)
                 {
                     _cameraTransform = existingCam.transform;
@@ -915,6 +1158,7 @@ namespace Scorched.Player
 
                 var newCam = camGo.AddComponent<Camera>();
                 newCam.nearClipPlane = _nearClipPlane;
+                newCam.farClipPlane = 4000f;
                 camGo.AddComponent<AudioListener>();
 
                 var camData = camGo.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
@@ -931,13 +1175,17 @@ namespace Scorched.Player
                 if (cam != null)
                 {
                     cam.nearClipPlane = _nearClipPlane;
+                    if (cam.farClipPlane < 3500f) cam.farClipPlane = 4000f;
                     cam.fieldOfView = _fieldOfView;
                     var camData = cam.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>()
                                   ?? cam.gameObject.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
                     camData.renderPostProcessing = true;
                     camData.volumeLayerMask = ~0;
                 }
-                UpdateCameraPositionAndRotation();
+                // Advance damped camera recoil spring before positioning camera
+            UpdateRecoilCameraSpring(Time.deltaTime);
+
+            UpdateCameraPositionAndRotation();
             }
         }
 
@@ -961,8 +1209,8 @@ namespace Scorched.Player
             _prevWorldPosition = transform.position;
             _hasPrevWorldPos = true;
 
-            // Remote proxies smoothly interpolate rotation to match the replicated aim yaw in real-time
-            if (IsSpawned && !IsOwner)
+            // Remote proxies smoothly interpolate rotation and drive full Animator state in real-time
+            if ((IsSpawned && !IsOwner) || IsSimulatedBotAgent)
             {
                 if (_healthController == null || !_healthController.IsDead)
                 {
@@ -972,16 +1220,31 @@ namespace Scorched.Player
                     transform.rotation = Quaternion.Euler(0f, smoothYaw, 0f);
                 }
 
-                if (_healthController != null && !_healthController.IsAlive)
-                {
-                    UpdateAnimationState();
-                }
+                UpdateRemoteProxyAnimationState(Time.deltaTime);
                 return;
+            }
+
+            if (!IsSpawned || (IsOwner && !IsSimulatedBotAgent))
+            {
+                bool inCombatScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "MainMenu";
+                if (_cameraTransform != null)
+                {
+                    var cam = _cameraTransform.GetComponent<Camera>();
+                    if (cam != null && cam.enabled != inCombatScene)
+                    {
+                        SetLocalCameraAndAudioEnabled(inCombatScene);
+                    }
+                }
+                if (!inCombatScene)
+                {
+                    return;
+                }
             }
 
             // Suppress movement, look, and attack while any tactical menu or pause overlay is open
             if (Scorched.UI.MainMenuUIManager.IsMenuOpen)
             {
+                _wasCursorBlockedLastFrame = true;
                 return;
             }
 
@@ -1009,14 +1272,23 @@ namespace Scorched.Player
             ApplyProceduralSpineAim();
 
             // On remote proxies, ensure body yaw matches aim yaw cleanly after animations evaluate
-            if (IsSpawned && !IsOwner)
+            if ((IsSpawned && !IsOwner) || IsSimulatedBotAgent)
             {
                 if (_healthController == null || !_healthController.IsDead)
                 {
                     transform.rotation = Quaternion.Euler(0f, _networkAimYaw.Value, 0f);
                 }
+                if (HideOriginalHeadForHelmet)
+                {
+                    EnsureHeadBone();
+                    Vector3 hiddenHeadScale = new Vector3(0.001f, 0.001f, 0.001f);
+                    if (_headBone != null && _headBone.localScale != hiddenHeadScale) _headBone.localScale = hiddenHeadScale;
+                }
                 return;
             }
+
+            // Advance damped camera recoil spring before positioning camera
+            UpdateRecoilCameraSpring(Time.deltaTime);
 
             UpdateCameraPositionAndRotation();
 
@@ -1113,25 +1385,30 @@ namespace Scorched.Player
                 {
                     cam.fieldOfView = _fieldOfView;
                 }
-                // Enforce tight near clip plane so nearby gun receivers/sights never clip through the lens
-                float targetNearClip = Mathf.Min(_nearClipPlane, 0.015f);
+                // Enforce tight near clip plane (0.015m for rifle receivers, up to 0.05m for true first-person arms)
+                float targetNearClip = Mathf.Clamp(_nearClipPlane, 0.015f, 0.05f);
                 if (!Mathf.Approximately(cam.nearClipPlane, targetNearClip))
                 {
                     cam.nearClipPlane = targetNearClip;
                 }
+                if (cam.farClipPlane < 3500f)
+                {
+                    cam.farClipPlane = 4000f;
+                }
             }
 
             // Head bone scaling:
-            // For the local owner while Alive, scale ONLY the head bone to zero so the skull/face never clips,
-            // while neck bone scale is strictly kept at (1,1,1) so collar/jacket vertices NEVER stretch or explode!
+            // For the local owner while Alive, scale ONLY the head bone to 0.001f so the skull/face never clips,
+            // while neck, chest, torso, arms, and legs strictly keep localScale = Vector3.one!
             // When Downed or Dead, restore head scale so the full body renders cleanly in third-person crawl/death camera.
             bool isLocalOwner = !IsSpawned || IsOwner;
             bool isAlive = _healthController == null || _healthController.IsAlive;
-            if (isLocalOwner && isAlive)
+            if ((isLocalOwner && isAlive) || HideOriginalHeadForHelmet)
             {
-                if (_headBone != null && _headBone.localScale != Vector3.zero)
+                Vector3 hiddenHeadScale = new Vector3(0.001f, 0.001f, 0.001f);
+                if (_headBone != null && _headBone.localScale != hiddenHeadScale)
                 {
-                    _headBone.localScale = Vector3.zero;
+                    _headBone.localScale = hiddenHeadScale;
                 }
                 if (_neckBone != null && _neckBone.localScale != Vector3.one)
                 {
@@ -1148,6 +1425,19 @@ namespace Scorched.Player
                 {
                     _neckBone.localScale = Vector3.one;
                 }
+            }
+
+            // When Dead in Drought/Monsoon, attach Spectator Camera to living players if available
+            if (isLocalOwner && _healthController != null && _healthController.IsDead)
+            {
+                if (ScorchedSpectatorController.Instance.TryUpdateSpectatorCamera(_healthController, _cameraTransform))
+                {
+                    return;
+                }
+            }
+            else if (isLocalOwner)
+            {
+                ScorchedSpectatorController.Instance.ResetSpectatorState();
             }
 
             // 1. Calculate 3D view orientation matching vertical aim pitch
@@ -1184,20 +1474,26 @@ namespace Scorched.Player
                 Transform anchorBone = _neckBone != null ? _neckBone : _headBone;
                 if (anchorBone != null)
                 {
-                    // Dynamic forward clearance based on animation state to compensate for sprint lean and recoil
-                    float dynamicClearance = 0f;
-                    if (_attackTimer > 0f)
+                    // Smooth forward clearance based on animation state (no sudden step jump when firing in Modern Warfare viewmodel mode)
+                    float targetClearance = 0f;
+                    bool isViewmodelMode = _perspectiveController != null &&
+                                           _perspectiveController.CurrentMode == FPSPerspectiveMode.DedicatedViewmodel_ModernWarfare;
+                    if (_attackTimer > 0f && !isViewmodelMode)
                     {
-                        dynamicClearance = 0.02f; // Rifle recoil clearance
+                        targetClearance = 0.02f;
                     }
                     else if (_currentLocomotion == LocomotionState.Running)
                     {
-                        dynamicClearance = 0.04f; // Sprint lean clearance
+                        targetClearance = 0.04f; // Sprint lean clearance
                     }
                     else if (_currentLocomotion == LocomotionState.Jog)
                     {
-                        dynamicClearance = 0.02f; // Jog lean clearance
+                        targetClearance = 0.02f; // Jog lean clearance
                     }
+                    _smoothedDynamicClearance = Time.deltaTime > 0f
+                        ? Mathf.Lerp(_smoothedDynamicClearance, targetClearance, Time.deltaTime * 14f)
+                        : targetClearance;
+                    float dynamicClearance = _smoothedDynamicClearance;
 
                     // High-angle aiming adjustments:
                     // When aiming UP into the sky (_cameraPitch < 0), the neck tilts back and the weapon rises.
@@ -1208,17 +1504,31 @@ namespace Scorched.Player
                     float forwardDist = _eyeOffsetForward + dynamicClearance + (lookDownFactor * 0.04f) - (lookUpFactor * 0.045f);
                     float upDist = _eyeOffsetUp + (lookUpFactor * 0.065f);
 
+                    // Compromised collapsing shelter tremor & heavy deep-water wading dip
+                    Vector3 wadeDipVec = Vector3.up * _wadeDipMeters;
+                    Vector3 shelterTremorPos = Vector3.zero;
+                    if (_thermalController != null && _thermalController.IsShelterCompromised)
+                    {
+                        float t = Time.time * 17f;
+                        shelterTremorPos = new Vector3(
+                            (Mathf.PerlinNoise(t, 1.3f) - 0.5f) * 0.022f,
+                            (Mathf.PerlinNoise(2.7f, t) - 0.5f) * 0.022f,
+                            (Mathf.PerlinNoise(t * 0.8f, 4.9f) - 0.5f) * 0.014f);
+                    }
+
                     targetEyePos = anchorBone.position
                                  + viewForward * forwardDist
                                  + viewUp * upDist
                                  + viewRight * _eyeOffsetRight
-                                 + _proceduralCameraOffset;
+                                 + _proceduralCameraOffset
+                                 + wadeDipVec
+                                 + shelterTremorPos;
                 }
                 else
                 {
                     // Fallback if no anchor bone: use crouch/standing height
                     float currentEyeHeight = _isCrouching ? _crouchHeight * 0.85f : _standingHeight * 0.9f;
-                    targetEyePos = transform.position + Vector3.up * currentEyeHeight + viewForward * _eyeOffsetForward + _proceduralCameraOffset;
+                    targetEyePos = transform.position + Vector3.up * currentEyeHeight + viewForward * _eyeOffsetForward + _proceduralCameraOffset + Vector3.up * _wadeDipMeters;
                 }
             }
 
@@ -1232,8 +1542,16 @@ namespace Scorched.Player
                 _cameraTransform.position = targetEyePos;
             }
 
-            // 4. Rotation: Pitch tilts vertically, Yaw matches body facing + procedural sway/kick
-            _cameraTransform.localRotation = Quaternion.Euler(_cameraPitch, 0f, 0f) * Quaternion.Euler(_proceduralCameraRotationOffset);
+            // 4. Rotation: Pitch tilts vertically, Yaw matches body facing + procedural sway/kick + flood-wading roll + collapsing tremor
+            float tremorRoll = 0f;
+            float tremorPitch = 0f;
+            if (isAlive && _thermalController != null && _thermalController.IsShelterCompromised)
+            {
+                float t = Time.time * 15f;
+                tremorRoll = (Mathf.PerlinNoise(t, 8.1f) - 0.5f) * 0.85f;
+                tremorPitch = (Mathf.PerlinNoise(3.4f, t) - 0.5f) * 0.65f;
+            }
+            _cameraTransform.localRotation = Quaternion.Euler(_cameraPitch + tremorPitch, 0f, _wadeRollDeg + tremorRoll) * Quaternion.Euler(_proceduralCameraRotationOffset);
         }
         #endregion
 
@@ -1242,13 +1560,14 @@ namespace Scorched.Player
         {
             if (Scorched.UI.MainMenuUIManager.IsMenuOpen)
             {
+                _wasCursorBlockedLastFrame = true;
                 return;
             }
 
-            if (Scorched.Inventory.ScorchedInputGates.IsInventoryOpen ||
-                Scorched.Inventory.ScorchedInputGates.LastUiClosedFrame == Time.frameCount)
+            if (Scorched.Inventory.ScorchedInputGates.IsGameplayBlocked)
             {
-                if (Scorched.Inventory.ScorchedInputGates.IsInventoryOpen && (Cursor.lockState != CursorLockMode.None || !Cursor.visible))
+                _wasCursorBlockedLastFrame = true;
+                if (Cursor.lockState != CursorLockMode.None || !Cursor.visible)
                 {
                     UnlockCursor();
                 }
@@ -1258,8 +1577,10 @@ namespace Scorched.Player
             var keyboard = Keyboard.current ?? InputSystem.GetDevice<Keyboard>();
             var mouse = Mouse.current ?? InputSystem.GetDevice<Mouse>();
 
-            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            bool escConsumedByUiClose = Scorched.Inventory.ScorchedInputGates.LastUiClosedFrame == Time.frameCount;
+            if (!escConsumedByUiClose && keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             {
+                _wasCursorBlockedLastFrame = true;
                 if (Scorched.UI.MainMenuUIManager.Instance != null)
                 {
                     Scorched.UI.MainMenuUIManager.Instance.ShowPauseMenu();
@@ -1268,11 +1589,21 @@ namespace Scorched.Player
                 {
                     UnlockCursor();
                 }
+                return;
             }
-            else if (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame) && Cursor.lockState != CursorLockMode.Locked)
+
+            bool isDead = _healthController != null && _healthController.IsDead;
+            bool shouldAutoRelock = !isDead && (
+                _wasCursorBlockedLastFrame ||
+                (!Application.isEditor && Application.isFocused) ||
+                (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame)));
+
+            if (shouldAutoRelock && Cursor.lockState != CursorLockMode.Locked)
             {
                 LockCursor();
             }
+
+            _wasCursorBlockedLastFrame = false;
         }
 
         private void LockCursor()
@@ -1289,7 +1620,7 @@ namespace Scorched.Player
 
         private void HandleLookInput()
         {
-            if (Scorched.Inventory.ScorchedInputGates.IsInventoryOpen)
+            if (Scorched.Inventory.ScorchedInputGates.IsGameplayBlocked)
             {
                 return;
             }
@@ -1315,8 +1646,9 @@ namespace Scorched.Player
             }
 
             Vector2 mouseDelta = mouse.delta.ReadValue();
-            float mouseX = mouseDelta.x * _mouseSensitivityX * 0.1f;
-            float mouseY = mouseDelta.y * _mouseSensitivityY * 0.1f;
+            float adsScale = mouse.rightButton.isPressed ? Scorched.Settings.ScorchedSettingsManager.AdsSensitivityMultiplier : 1.0f;
+            float mouseX = mouseDelta.x * _mouseSensitivityX * 0.1f * adsScale;
+            float mouseY = mouseDelta.y * _mouseSensitivityY * 0.1f * adsScale * (Scorched.Settings.ScorchedSettingsManager.InvertY ? -1f : 1f);
 
             // Horizontal yaw turns the entire character body
             transform.Rotate(Vector3.up * mouseX);
@@ -1373,6 +1705,7 @@ namespace Scorched.Player
             }
 
             bool isDowned = lifeState == PlayerLifeState.Downed;
+            bool isGrabbed = _healthController != null && _healthController.IsGrabbedByZombie;
 
             // Direct hardcoded key polling (WASD, Arrows, Shift, Ctrl, Space)
             var keyboard = Keyboard.current ?? InputSystem.GetDevice<Keyboard>();
@@ -1381,43 +1714,45 @@ namespace Scorched.Player
             bool isSprintHeld = false;
             bool isCrouchHeld = isDowned;
             bool isJumpPressed = false;
+            bool isModifierFrozen = Scorched.Inventory.ScorchedInputGates.IsModifierRevealFrozen
+                                    || Scorched.Survival.ScorchedMatchModifierManager.IsRevealFreezeActive;
 
-            if (keyboard != null)
+            if (keyboard != null && !Scorched.Inventory.ScorchedInputGates.IsMatchEnded && !isModifierFrozen && !isGrabbed)
             {
-                // W or Up Arrow -> Move Forward
-                if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed)
+                // Move Forward (rebindable + UpArrow alt)
+                if (Scorched.Settings.ScorchedSettingsManager.IsActionPressed(keyboard, Scorched.Settings.ScorchedKeyAction.MoveForward) || keyboard.upArrowKey.isPressed)
                 {
                     vertical += 1f;
                 }
 
-                // S or Down Arrow -> Move Backward
-                if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed)
+                // Move Backward (rebindable + DownArrow alt)
+                if (Scorched.Settings.ScorchedSettingsManager.IsActionPressed(keyboard, Scorched.Settings.ScorchedKeyAction.MoveBackward) || keyboard.downArrowKey.isPressed)
                 {
                     vertical -= 1f;
                 }
 
-                // D or Right Arrow -> Strafe Right
-                if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed)
+                // Strafe Right (rebindable + RightArrow alt)
+                if (Scorched.Settings.ScorchedSettingsManager.IsActionPressed(keyboard, Scorched.Settings.ScorchedKeyAction.MoveRight) || keyboard.rightArrowKey.isPressed)
                 {
                     horizontal += 1f;
                 }
 
-                // A or Left Arrow -> Strafe Left
-                if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed)
+                // Strafe Left (rebindable + LeftArrow alt)
+                if (Scorched.Settings.ScorchedSettingsManager.IsActionPressed(keyboard, Scorched.Settings.ScorchedKeyAction.MoveLeft) || keyboard.leftArrowKey.isPressed)
                 {
                     horizontal -= 1f;
                 }
 
                 if (!isDowned)
                 {
-                    // Shift -> Sprint
-                    isSprintHeld = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
+                    // Sprint (rebindable + RightShift alt)
+                    isSprintHeld = Scorched.Settings.ScorchedSettingsManager.IsActionPressed(keyboard, Scorched.Settings.ScorchedKeyAction.Sprint) || keyboard.rightShiftKey.isPressed;
 
-                    // Ctrl or C -> Crouch
-                    isCrouchHeld = keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed || keyboard.cKey.isPressed;
+                    // Crouch (rebindable + LeftCtrl/RightCtrl alt)
+                    isCrouchHeld = Scorched.Settings.ScorchedSettingsManager.IsActionPressed(keyboard, Scorched.Settings.ScorchedKeyAction.Crouch) || keyboard.leftCtrlKey.isPressed || keyboard.rightCtrlKey.isPressed;
 
-                    // Space -> Jump
-                    isJumpPressed = keyboard.spaceKey.wasPressedThisFrame;
+                    // Jump (rebindable)
+                    isJumpPressed = Scorched.Settings.ScorchedSettingsManager.WasActionPressedThisFrame(keyboard, Scorched.Settings.ScorchedKeyAction.Jump);
                 }
             }
 
@@ -1437,19 +1772,35 @@ namespace Scorched.Player
             }
 
             // Permanent Stamina (Hunger): sprints & jumps drain Stamina permanently until Food is eaten
-            bool uiBlocked = Scorched.Inventory.ScorchedInputGates.IsInventoryOpen;
+            bool uiBlocked = Scorched.Inventory.ScorchedInputGates.IsGameplayBlocked;
             if (uiBlocked)
             {
                 isSprintHeld = false;
                 isJumpPressed = false;
             }
 
-            bool wantsSprint = !isDowned && isSprintHeld && isMoving && vertical > 0.1f && !_isCrouching;
-            bool canSprint = wantsSprint && _currentStamina > 0.1f;
+            // Evaluate Monsoon floodwater wading physics bands (<0.08m dry, 0.08-0.35m ankle, 0.35-0.80m knee, 0.80-1.25m waist, >1.25m chest/neck)
+            _currentWaterDepth = isDowned ? 0f : Scorched.Survival.MonsoonDelugeController.GetLocalSubmersionDepth(transform.position.y);
+            EvaluateWadePhysicsBands(_currentWaterDepth, out float wadeSpeedMult, out float wadeAccel, out float wadeDecel, out float wadeJumpMult, out bool wadeSprintAllowed, out float wadeCadence);
+
+            const float MinStaminaToSprint = 0.5f;
+            bool hasStaminaToSprint = _currentStamina > MinStaminaToSprint;
+            bool wantsSprint = !isDowned && wadeSprintAllowed && isSprintHeld && isMoving && vertical > 0.1f && !_isCrouching;
+            bool canSprint = wantsSprint && hasStaminaToSprint;
+
+            if (!hasStaminaToSprint || _currentStamina <= 0f)
+            {
+                _isSprintJumpActive = false;
+            }
 
             if (canSprint)
             {
                 _currentStamina = Mathf.Max(0f, _currentStamina - (_staminaDrainRate * Time.deltaTime));
+                if (_currentStamina <= 0f)
+                {
+                    canSprint = false;
+                    _isSprintJumpActive = false;
+                }
             }
             else if (!_disableAutoStaminaRegen && _staminaRegenRate > 0f)
             {
@@ -1481,7 +1832,7 @@ namespace Scorched.Player
             }
             else
             {
-                // Default locomotion is Jogging
+                // Exhausted (0 stamina) or walking: strictly clamp max horizontal speed to walk/jog speed
                 currentSpeed = _jogSpeed;
             }
 
@@ -1489,6 +1840,12 @@ namespace Scorched.Player
             if (!isDowned && (vertical < -0.1f || (Mathf.Abs(horizontal) > 0.1f && Mathf.Abs(vertical) < 0.1f)))
             {
                 currentSpeed *= _strafeMultiplier;
+            }
+
+            // Monsoon Deluge authentic floodwater wading drag (100%, 82%, 62%, 44%, 28%)
+            if (!isDowned)
+            {
+                currentSpeed *= wadeSpeedMult;
             }
 
             // Backward locomotion animation handling (S key plays Jog/Run/Down Walking in reverse)
@@ -1505,10 +1862,20 @@ namespace Scorched.Player
                 _networkIsMovingBackward.Value = isMovingBackward;
             }
 
-            // Calculate horizontal motion in world space
+            // Calculate horizontal motion in world space with sluggish water-drag momentum interpolation
             Vector3 moveDirection = (transform.right * moveInput.x + transform.forward * moveInput.y).normalized;
-            Vector3 horizontalMove;
+            Vector3 targetHorizVel = isMoving ? moveDirection * currentSpeed : Vector3.zero;
+            if (!isDowned && _currentWaterDepth > 0.08f)
+            {
+                float rate = isMoving ? wadeAccel : wadeDecel;
+                _smoothedHorizontalVelocity = Vector3.Lerp(_smoothedHorizontalVelocity, targetHorizVel, Mathf.Clamp01(Time.deltaTime * rate));
+            }
+            else
+            {
+                _smoothedHorizontalVelocity = targetHorizVel;
+            }
 
+            Vector3 horizontalMove;
             if (_isAirborne && !isDowned)
             {
                 // Mid-air momentum: preserve jump momentum with slight air steering
@@ -1520,11 +1887,14 @@ namespace Scorched.Player
             }
             else
             {
-                horizontalMove = moveDirection * (currentSpeed * Time.deltaTime);
+                horizontalMove = _smoothedHorizontalVelocity * Time.deltaTime;
             }
 
-            // Jump execution (locked out while Downed, Crouched, or exhausted with 0 Stamina)
-            if (!isDowned && isJumpPressed && _isGrounded && !_isCrouching && _currentStamina > 0.5f)
+            // Sync heavy underwater stride sway + splash audio when wading on ground
+            UpdateWadeCameraSwayAndSplash(isDowned, isMoving, wadeCadence);
+
+            // Jump execution (locked out while Downed, Crouched, chest-deep >1.25m, or exhausted with <= 0.5 Stamina)
+            if (!isDowned && isJumpPressed && _isGrounded && !_isCrouching && _currentStamina > MinStaminaToSprint && wadeJumpMult > 0.01f)
             {
                 _currentStamina = Mathf.Max(0f, _currentStamina - _jumpStaminaCost);
                 if (IsOwner)
@@ -1532,7 +1902,7 @@ namespace Scorched.Player
                     Scorched.UI.ScorchedHUDController.Instance?.UpdateStamina(_currentStamina, _maxStamina);
                     Scorched.UI.L4DHUDManager.Instance?.UpdateStamina(_currentStamina, _maxStamina);
                 }
-                ExecuteJump(isMoving, moveDirection, currentSpeed);
+                ExecuteJump(isMoving, moveDirection, currentSpeed, canSprint, wadeJumpMult);
             }
 
             // Apply gravity
@@ -1545,18 +1915,147 @@ namespace Scorched.Player
                 _characterController.Move(finalMotion);
             }
 
-            // Resolve locomotion state (only while Alive)
+            // Resolve locomotion state (only while Alive, gated strictly by stamina-validated canSprint)
             if (!isDowned)
             {
-                ResolveLocomotionState(isMoving, isSprintHeld && vertical > 0.1f);
+                ResolveLocomotionState(isMoving, canSprint);
             }
         }
 
-        private void ExecuteJump(bool isMoving, Vector3 jumpDirection, float horizontalSpeed)
+        private static void EvaluateWadePhysicsBands(
+            float depth,
+            out float speedMult,
+            out float accel,
+            out float decel,
+            out float jumpMult,
+            out bool sprintAllowed,
+            out float stepCadence)
         {
-            _velocity.y = Mathf.Sqrt(2f * _jumpHeight * Mathf.Abs(_gravity));
+            if (depth > 1.25f)
+            {
+                // Chest/Neck deep: extreme drag, jumping & sprinting disabled
+                speedMult = 0.28f;
+                accel = 2.2f;
+                decel = 2.4f;
+                jumpMult = 0.0f;
+                sprintAllowed = false;
+                stepCadence = 0.44f;
+            }
+            else if (depth >= 0.80f)
+            {
+                // Waist deep: sprinting disabled, -65% jump, heavy water resistance
+                speedMult = 0.44f;
+                accel = 3.5f;
+                decel = 3.0f;
+                jumpMult = 0.35f;
+                sprintAllowed = false;
+                stepCadence = 0.56f;
+            }
+            else if (depth >= 0.35f)
+            {
+                // Knee deep: -35% jump, sluggish accel & coasting decel
+                speedMult = 0.62f;
+                accel = 5.5f;
+                decel = 4.5f;
+                jumpMult = 0.65f;
+                sprintAllowed = true;
+                stepCadence = 0.72f;
+            }
+            else if (depth >= 0.08f)
+            {
+                // Ankle deep: mild water resistance
+                speedMult = 0.82f;
+                accel = 9.0f;
+                decel = 10.0f;
+                jumpMult = 1.0f;
+                sprintAllowed = true;
+                stepCadence = 0.86f;
+            }
+            else
+            {
+                // Dry ground / puddles < 0.08m
+                speedMult = 1.00f;
+                accel = 14.0f;
+                decel = 16.0f;
+                jumpMult = 1.0f;
+                sprintAllowed = true;
+                stepCadence = 1.0f;
+            }
+        }
+
+        private void UpdateWadeCameraSwayAndSplash(bool isDowned, bool isMoving, float wadeCadence)
+        {
+            float dt = Time.deltaTime;
+            float horizSpeed = new Vector2(_smoothedHorizontalVelocity.x, _smoothedHorizontalVelocity.z).magnitude;
+            bool wadingOnGround = !isDowned && _isGrounded && _currentWaterDepth > 0.08f && horizSpeed > 0.35f;
+
+            float depthWeight = Mathf.Clamp01(Mathf.InverseLerp(0.08f, 0.90f, _currentWaterDepth));
+            float targetWeight = wadingOnGround ? (0.35f + 0.65f * depthWeight) : 0f;
+            _wadeWeight = Mathf.MoveTowards(_wadeWeight, targetWeight, dt * (wadingOnGround ? 5.5f : 7.0f));
+
+            if (wadingOnGround)
+            {
+                float speedScale = Mathf.Clamp(horizSpeed / Mathf.Max(0.5f, _jogSpeed), 0.35f, 1.35f);
+                _wadePhase += dt * (6.2f * wadeCadence * speedScale);
+
+                int halfCycle = Mathf.FloorToInt(_wadePhase / Mathf.PI);
+                if (halfCycle != _lastWadeHalfCycle)
+                {
+                    _lastWadeHalfCycle = halfCycle;
+                    // Stealth crouch wading in water suppresses splash noise
+                    if (!_isCrouching)
+                    {
+                        PlayWadeSplashOneShot(depthWeight);
+                    }
+                }
+            }
+
+            _wadeRollDeg = Mathf.Sin(_wadePhase) * 1.8f * _wadeWeight;
+            _wadeDipMeters = -Mathf.Abs(Mathf.Cos(_wadePhase)) * 0.042f * _wadeWeight;
+        }
+
+        private void BuildWadeSplashAudio()
+        {
+            if (_wadeSplashSource != null) return;
+            _wadeSplashSource = gameObject.AddComponent<AudioSource>();
+            _wadeSplashSource.loop = false;
+            _wadeSplashSource.playOnAwake = false;
+            _wadeSplashSource.spatialBlend = IsOwner ? 0f : 1f;
+            _wadeSplashSource.minDistance = 2f;
+            _wadeSplashSource.maxDistance = 16f;
+            _wadeSplashSource.volume = 0.28f;
+
+            const int sampleRate = 22050;
+            int samples = (int)(sampleRate * 0.32f);
+            float[] data = new float[samples];
+            var rng = new System.Random(4207);
+            float lp = 0f;
+            for (int i = 0; i < samples; i++)
+            {
+                float t = (float)i / sampleRate;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp = lp * 0.72f + white * 0.28f;
+                float env = Mathf.Sin(Mathf.Min(1f, t / 0.045f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * 9.5f);
+                data[i] = Mathf.Clamp((lp * 0.75f + white * 0.25f) * env * 0.85f, -0.95f, 0.95f);
+            }
+            _wadeSplashClip = AudioClip.Create("Scorched_WadeSplash", samples, 1, sampleRate, false);
+            _wadeSplashClip.SetData(data, 0);
+        }
+
+        private void PlayWadeSplashOneShot(float depthWeight)
+        {
+            // Yield to PlayerAudioController's climate- & flood-reactive procedural DSP audio when attached.
+            if (GetComponent<Scorched.Audio.PlayerAudioController>() != null) return;
+            if (!IsOwner || _wadeSplashSource == null || _wadeSplashClip == null) return;
+            _wadeSplashSource.pitch = Mathf.Lerp(1.06f, 0.76f, depthWeight) + UnityEngine.Random.Range(-0.06f, 0.06f);
+            _wadeSplashSource.PlayOneShot(_wadeSplashClip, Mathf.Lerp(0.18f, 0.42f, depthWeight));
+        }
+
+        private void ExecuteJump(bool isMoving, Vector3 jumpDirection, float horizontalSpeed, bool isSprinting = false, float jumpHeightMultiplier = 1f)
+        {
+            _velocity.y = Mathf.Sqrt(2f * (_jumpHeight * Mathf.Clamp01(jumpHeightMultiplier)) * Mathf.Abs(_gravity));
             _isAirborne = true;
-            _isSprintJumpActive = isMoving;
+            _isSprintJumpActive = isMoving && isSprinting;
 
             if (isMoving && jumpDirection.sqrMagnitude > 0.001f)
             {
@@ -1604,11 +2103,12 @@ namespace Scorched.Player
 
             _characterController.height = Mathf.Lerp(_characterController.height, targetHeight, Time.deltaTime * 12f);
             _characterController.center = Vector3.Lerp(_characterController.center, targetCenter, Time.deltaTime * 12f);
+            _characterController.stepOffset = Mathf.Min(0.55f, Mathf.Max(0.25f, _characterController.height - 0.05f));
         }
 
         private void HandleCombatInput()
         {
-            if (Scorched.Inventory.ScorchedInputGates.IsInventoryOpen)
+            if (Scorched.Inventory.ScorchedInputGates.IsGameplayBlocked)
             {
                 return;
             }
@@ -1734,6 +2234,11 @@ namespace Scorched.Player
             CheckUpperBodyLayer();
             if (_animator == null) return;
 
+            if (_hasUpperBodyLayer)
+            {
+                _animator.SetLayerWeight(1, 1.0f);
+            }
+
             // Signal animator parameter for Upper Body layer transitions
             if (_hasIsFiringParam)
             {
@@ -1742,8 +2247,13 @@ namespace Scorched.Player
 
             if (_hasUpperBodyLayer)
             {
-                // Play firing recoil on Layer 1 (Upper Body) so legs continue running/jogging/crouching uninterrupted
-                _animator.CrossFadeInFixedTime(AnimStateFiringRifle, _fireTransitionDuration, 1);
+                // Avoid restarting the firing clip from frame 0 every shot on rapid auto (prevents neck-bone camera snapping)
+                var upperState = _animator.GetCurrentAnimatorStateInfo(1);
+                bool alreadyInFireState = upperState.shortNameHash == AnimStateFiringRifle && !_animator.IsInTransition(1);
+                if (!alreadyInFireState)
+                {
+                    _animator.CrossFadeInFixedTime(AnimStateFiringRifle, _fireTransitionDuration, 1);
+                }
             }
             else
             {
@@ -1841,6 +2351,7 @@ namespace Scorched.Player
                 _isAirborne = false;
                 _isSprintJumpActive = false;
                 _attackTimer = 0f;
+                _currentStamina = 0f;
                 _isCrouching = true;
                 AdjustColliderForCrouch(true);
                 if (_hasUpperBodyLayer && _animator != null)
@@ -1849,9 +2360,16 @@ namespace Scorched.Player
                 }
                 bool moving = _healthController != null && _healthController.DownedMoving;
                 PlayAnimationDirect(moving ? AnimStateDownWalking : AnimStateDownIdle, 0.15f);
+                if (!IsSpawned || IsOwner)
+                {
+                    Scorched.UI.ScorchedHUDController.Instance?.UpdateStamina(_currentStamina, _maxStamina);
+                    Scorched.UI.L4DHUDManager.Instance?.UpdateStamina(_currentStamina, _maxStamina);
+                }
             }
             else
             {
+                _velocity = Vector3.zero;
+                _airborneVelocity = Vector3.zero;
                 _isAirborne = false;
                 _isSprintJumpActive = false;
                 _attackTimer = 0f;
@@ -1860,6 +2378,11 @@ namespace Scorched.Player
                 _currentLocomotion = LocomotionState.Idle;
                 _currentAnimationHash = 0;
                 PlayAnimationDirect(AnimStateIdle, 0.15f);
+                if (!IsSpawned || IsOwner)
+                {
+                    Scorched.UI.ScorchedHUDController.Instance?.UpdateStamina(_currentStamina, _maxStamina);
+                    Scorched.UI.L4DHUDManager.Instance?.UpdateStamina(_currentStamina, _maxStamina);
+                }
             }
         }
 
@@ -1885,18 +2408,150 @@ namespace Scorched.Player
             }
         }
 
+        private static int GetLocomotionStateHash(LocomotionState state) => state switch
+        {
+            LocomotionState.Jog => AnimStateJog,
+            LocomotionState.Running => AnimStateRunning,
+            LocomotionState.CrouchIdle => AnimStateCrouchIdle,
+            LocomotionState.CrouchedRun => AnimStateCrouchedRun,
+            _ => AnimStateIdle
+        };
+
         private void ApplyLocomotionAnimation(LocomotionState state, float transitionTime)
         {
-            int targetHash = state switch
-            {
-                LocomotionState.Jog => AnimStateJog,
-                LocomotionState.Running => AnimStateRunning,
-                LocomotionState.CrouchIdle => AnimStateCrouchIdle,
-                LocomotionState.CrouchedRun => AnimStateCrouchedRun,
-                _ => AnimStateIdle
-            };
+            PlayAnimationDirect(GetLocomotionStateHash(state), transitionTime);
+        }
 
-            PlayAnimationDirect(targetHash, transitionTime);
+        private void UpdateRemoteProxyAnimationState(float dt)
+        {
+            if (_animator == null) return;
+
+            CheckUpperBodyLayer();
+
+            bool isAlive = _healthController == null || _healthController.IsAlive;
+            if (_meleeController == null) _meleeController = GetComponent<Scorched.Combat.PlayerMeleeController>();
+            bool isStabbing = IsMeleeSwinging || (_meleeController != null && _meleeController.IsStabbing);
+            bool isRifleDrawn = isAlive && !isStabbing && _networkWeaponController != null && _networkWeaponController.IsWeaponDrawn;
+
+            if (isRifleDrawn != _wasWeaponDrawnRemote)
+            {
+                _wasWeaponDrawnRemote = isRifleDrawn;
+                EnsurePerspectiveController()?.RefreshWeaponEquippedState(_networkWeaponController != null && _networkWeaponController.IsWeaponEquipped);
+            }
+
+            if (_attackTimer > 0f)
+            {
+                _attackTimer -= dt;
+                if (_attackTimer <= 0f)
+                {
+                    _attackTimer = 0f;
+                    if (_hasIsFiringParam)
+                    {
+                        _animator.SetBool(AnimParamIsFiring, false);
+                    }
+                    if (_hasUpperBodyLayer)
+                    {
+                        _animator.CrossFadeInFixedTime(AnimStateEmpty, 0.12f, 1);
+                    }
+                }
+            }
+
+            if (_remoteReloadTimer > 0f)
+            {
+                _remoteReloadTimer -= dt;
+                if (_remoteReloadTimer <= 0f)
+                {
+                    _remoteReloadTimer = 0f;
+                    if (_hasUpperBodyLayer)
+                    {
+                        _animator.CrossFadeInFixedTime(AnimStateEmpty, 0.12f, 1);
+                    }
+                }
+            }
+
+            if (_hasUpperBodyLayer && _animator.layerCount > 1)
+            {
+                bool activeUpperAction = isRifleDrawn && (_attackTimer > 0f || _remoteReloadTimer > 0f);
+                float targetLayer1Weight = activeUpperAction ? 1.0f : 0.0f;
+                float currentWeight = _animator.GetLayerWeight(1);
+                if (!Mathf.Approximately(currentWeight, targetLayer1Weight))
+                {
+                    float nextWeight = activeUpperAction ? 1.0f : Mathf.MoveTowards(currentWeight, 0f, dt * 10f);
+                    _animator.SetLayerWeight(1, nextWeight);
+                }
+            }
+
+            if (!isAlive)
+            {
+                _isAirborne = false;
+                _isSprintJumpActive = false;
+                _remoteAirborneTimer = 0f;
+                UpdateAnimationState();
+                return;
+            }
+
+            if (_isAirborne)
+            {
+                _remoteAirborneTimer -= dt;
+                bool jumpClipFinished = false;
+                if (_animator.isActiveAndEnabled && _animator.runtimeAnimatorController != null && !_animator.IsInTransition(0))
+                {
+                    AnimatorStateInfo cur0 = _animator.GetCurrentAnimatorStateInfo(0);
+                    if ((cur0.shortNameHash == AnimStateJumping || cur0.shortNameHash == AnimStateSprintJump) && cur0.normalizedTime >= 0.90f)
+                    {
+                        jumpClipFinished = true;
+                    }
+                }
+
+                if (_remoteAirborneTimer <= 0f || jumpClipFinished)
+                {
+                    _isAirborne = false;
+                    _isSprintJumpActive = false;
+                    _remoteAirborneTimer = 0f;
+                    _currentAnimationHash = 0;
+                }
+            }
+
+            if (isStabbing)
+            {
+                return;
+            }
+
+            if (_isAirborne)
+            {
+                int airHash = _isSprintJumpActive ? AnimStateSprintJump : AnimStateJumping;
+                PlayAnimationDirect(airHash, _jumpTransitionDuration);
+                _animator.SetFloat(AnimParamSpeedMultiplier, 1.0f);
+                return;
+            }
+
+            LocomotionState targetLoc;
+            bool isMovingBackward = false;
+            if (IsSimulatedBotAgent && !IsSpawned)
+            {
+                float horizSpeed = _smoothedWorldVelocity.magnitude;
+                targetLoc = horizSpeed >= 5.2f
+                    ? LocomotionState.Running
+                    : (horizSpeed >= 0.25f ? LocomotionState.Jog : LocomotionState.Idle);
+            }
+            else
+            {
+                targetLoc = (LocomotionState)_networkLocomotionState.Value;
+                isMovingBackward = _networkIsMovingBackward.Value;
+            }
+
+            _currentLocomotion = targetLoc;
+            _isCrouching = targetLoc == LocomotionState.CrouchIdle || targetLoc == LocomotionState.CrouchedRun;
+            _animator.SetFloat(AnimParamSpeedMultiplier, isMovingBackward ? -1.0f : 1.0f);
+            ApplyLocomotionAnimation(targetLoc, _locomotionTransitionDuration);
+        }
+
+        public void BroadcastReloadAnimation()
+        {
+            if (IsSpawned && IsOwner)
+            {
+                PlayActionAnimationRpc(ActionAnimation.ReloadRifle);
+            }
         }
 
         /// <summary>
@@ -1910,9 +2565,48 @@ namespace Scorched.Player
                 return;
             }
 
+            if (stateHash != AnimStateDeath)
+            {
+                if (IsMeleeSwinging)
+                {
+                    return;
+                }
+
+                var melee = GetComponent<Scorched.Combat.PlayerMeleeController>();
+                if (melee != null && melee.IsStabbing)
+                {
+                    return;
+                }
+
+                if (_animator.isActiveAndEnabled && _animator.runtimeAnimatorController != null)
+                {
+                    var cur = _animator.GetCurrentAnimatorStateInfo(0);
+                    if (cur.IsName("Stabbing") && cur.normalizedTime < 0.95f)
+                    {
+                        return;
+                    }
+                    if (_animator.IsInTransition(0) && _animator.GetNextAnimatorStateInfo(0).IsName("Stabbing"))
+                    {
+                        return;
+                    }
+                }
+            }
+
             if (_currentAnimationHash == stateHash)
             {
-                return;
+                if (_animator.isActiveAndEnabled && _animator.runtimeAnimatorController != null)
+                {
+                    var cur0 = _animator.GetCurrentAnimatorStateInfo(0);
+                    var next0 = _animator.GetNextAnimatorStateInfo(0);
+                    if (cur0.shortNameHash == stateHash || (_animator.IsInTransition(0) && next0.shortNameHash == stateHash))
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    return;
+                }
             }
 
             _currentAnimationHash = stateHash;
@@ -1971,9 +2665,9 @@ namespace Scorched.Player
         {
             if (amount <= 0f) return;
 
+            _currentStamina = Mathf.Min(_maxStamina, _currentStamina + amount);
             if (!IsSpawned || IsOwner)
             {
-                _currentStamina = Mathf.Min(_maxStamina, _currentStamina + amount);
                 Scorched.UI.ScorchedHUDController.Instance?.UpdateStamina(_currentStamina, _maxStamina);
                 Scorched.UI.L4DHUDManager.Instance?.UpdateStamina(_currentStamina, _maxStamina);
             }
@@ -2008,18 +2702,30 @@ namespace Scorched.Player
                 case ActionAnimation.Jumping:
                     _isAirborne = true;
                     _isSprintJumpActive = false;
+                    _remoteAirborneTimer = 1.25f;
                     PlayAnimationDirect(AnimStateJumping, _jumpTransitionDuration);
                     break;
 
                 case ActionAnimation.SprintJump:
                     _isAirborne = true;
                     _isSprintJumpActive = true;
+                    _remoteAirborneTimer = 0.85f;
                     PlayAnimationDirect(AnimStateSprintJump, _jumpTransitionDuration);
                     break;
 
                 case ActionAnimation.FiringRifle:
                     _attackTimer = _fireAnimationDuration;
                     TriggerFireAnimation();
+                    break;
+
+                case ActionAnimation.ReloadRifle:
+                    CheckUpperBodyLayer();
+                    _remoteReloadTimer = 1.95f;
+                    if (_animator != null && _hasUpperBodyLayer && _animator.layerCount > 1)
+                    {
+                        _animator.SetLayerWeight(1, 1.0f);
+                        _animator.CrossFadeInFixedTime("AK47_Reload", 0.1f, 1, 0f);
+                    }
                     break;
             }
         }

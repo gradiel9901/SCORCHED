@@ -168,6 +168,69 @@ namespace Scorched.Combat
             damageable = null;
             hitbox = null;
 
+            // Point-blank interior collider guard: if barrel/ray origin is already inside an enemy/zombie hitbox
+            // (e.g. while grabbed at ~0.95m), Physics.RaycastAll skips that collider; catch it via OverlapSphere first.
+            Collider[] overlapCols = Physics.OverlapSphere(origin, 0.24f, hitMask, QueryTriggerInteraction.Collide);
+            if (overlapCols != null && overlapCols.Length > 0)
+            {
+                IDamageable bestPbDmg = null;
+                BodyPartHitbox bestPbBox = null;
+                Collider bestPbCol = null;
+                float bestPbDistSq = float.MaxValue;
+
+                for (int i = 0; i < overlapCols.Length; i++)
+                {
+                    Collider oc = overlapCols[i];
+                    if (oc == null || oc is CharacterController) continue;
+                    if (ignoredRoot != null && oc.transform.root == ignoredRoot) continue;
+
+                    BodyPartHitbox ph = oc.GetComponent<BodyPartHitbox>();
+                    if (ph != null)
+                    {
+                        if (!ph.enabled || !ph.gameObject.activeInHierarchy) continue;
+                        var oh = ph.OwnerHealthController;
+                        if (oh != null && oh.IsDead) continue;
+                        float d2 = (oc.bounds.center - origin).sqrMagnitude;
+                        if (d2 < bestPbDistSq)
+                        {
+                            bestPbDistSq = d2;
+                            bestPbDmg = ph;
+                            bestPbBox = ph;
+                            bestPbCol = oc;
+                        }
+                        continue;
+                    }
+
+                    if (oc.isTrigger) continue;
+                    IDamageable nonPlayerDmg = oc.GetComponentInParent<IDamageable>();
+                    if (nonPlayerDmg == null) continue;
+                    if (nonPlayerDmg is PlayerHealthController phc && phc.IsDead) continue;
+
+                    float nd2 = (oc.bounds.center - origin).sqrMagnitude;
+                    if (nd2 < bestPbDistSq)
+                    {
+                        bestPbDistSq = nd2;
+                        bestPbDmg = nonPlayerDmg;
+                        bestPbBox = null;
+                        bestPbCol = oc;
+                    }
+                }
+
+                if (bestPbDmg != null && bestPbCol != null)
+                {
+                    Vector3 closest = bestPbCol.ClosestPoint(origin);
+                    bestHit = new RaycastHit
+                    {
+                        point = closest,
+                        normal = -direction.normalized,
+                        distance = Vector3.Distance(origin, closest)
+                    };
+                    damageable = bestPbDmg;
+                    hitbox = bestPbBox;
+                    return true;
+                }
+            }
+
             RaycastHit[] hits = Physics.RaycastAll(origin, direction, maxDistance, hitMask, QueryTriggerInteraction.Collide);
             if (hits == null || hits.Length == 0)
             {

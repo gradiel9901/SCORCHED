@@ -1,0 +1,17 @@
+[Factory_01_01] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_01 (1)] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_02 (2)] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_02 (6)] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_02 (4)] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_02 (7)] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_02 (3)] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_02 (8)] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_02 (5)] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_02 (9)] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_04] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_02] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_01_02 (1)] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=1
+[FactoryIndoor_01_04] (ClassA_InteriorMezzanine) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[P_Factory_04_02_closed (3)] (ClassB_ExteriorCatwalkOverlook) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[P_Factory_04_02_closed (5)] (ClassB_ExteriorCatwalkOverlook) -> Built 2ndFloor | SpawnPts=2, Chests=2
+[Factory_02_03] (ClassB_ExteriorCatwalkOverlook) -> Built 2ndFloor | SpawnPts=2, Chests=2

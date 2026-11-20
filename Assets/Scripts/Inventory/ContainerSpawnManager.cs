@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
 using Scorched.Survival;
@@ -13,6 +14,8 @@ namespace Scorched.Inventory
     {
         public static ContainerSpawnManager Instance { get; private set; }
 
+        public const int MaxActiveSupplyDrops = 5;
+
         [Header("Supply Drop Settings")]
         [SerializeField] private GameObject _dropSupplyBoxPrefab;
         [SerializeField] private float _supplyDropIntervalSeconds = 120.0f;
@@ -21,6 +24,8 @@ namespace Scorched.Inventory
         [SerializeField] private float _descentSpeed = 8.0f;
         [SerializeField] private Vector2 _dropBoundsMinXZ = new Vector2(-36f, -50f);
         [SerializeField] private Vector2 _dropBoundsMaxXZ = new Vector2(38f, 50f);
+
+        private readonly List<LootContainerInteractable> _activeSupplyDrops = new List<LootContainerInteractable>(8);
 
         private static readonly Vector2[] PrimeTownDropZones = new Vector2[]
         {
@@ -62,23 +67,81 @@ namespace Scorched.Inventory
         {
             base.OnNetworkSpawn();
             TimeUntilNextSupplyDrop = _initialDropDelaySeconds;
+            if (IsServer)
+            {
+                AssignContainerDistricts();
+            }
+        }
+
+        private void Start()
+        {
+            if (!IsSpawned || IsServer)
+            {
+                AssignContainerDistricts();
+            }
+        }
+
+        public void ResetSupplyDropTimerAuthoritative()
+        {
+            TimeUntilNextSupplyDrop = _initialDropDelaySeconds;
         }
 
         private void Update()
         {
-            if (IsSpawned && !IsServer) return;
+            // Strict authoritative gate: never tick in Main Menu, Waiting Room / Loading, on clients, or while unspawned
+            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening) return;
+            if (!IsSpawned || !IsServer || !NetworkManager.Singleton.IsServer) return;
+            if (Scorched.UI.MainMenuUIManager.IsMainMenuOpen) return;
+            if (Scorched.Combat.NetworkMatchManager.Instance != null && Scorched.Combat.NetworkMatchManager.Instance.IsPreMatchFrozen) return;
+            if (Scorched.Survival.ScorchedMatchModifierManager.IsRevealFreezeActive) return;
 
-            TimeUntilNextSupplyDrop -= Time.deltaTime;
+            // THE CHARIOT modifier: Supply drops arrive only in late game after the 2nd event
+            if (Scorched.Survival.ScorchedMatchModifierManager.IsModifierActive(Scorched.Survival.MatchModifierId.TheChariot))
+            {
+                int completedEvents = HeatwaveHazardManager.Instance != null
+                    ? HeatwaveHazardManager.Instance.CompletedHazardWaveCount
+                    : 0;
+                if (completedEvents < 2)
+                {
+                    TimeUntilNextSupplyDrop = Mathf.Max(TimeUntilNextSupplyDrop, 15f);
+                    return;
+                }
+            }
+
+            float dt = Mathf.Min(Time.deltaTime, 0.25f);
+            TimeUntilNextSupplyDrop -= dt;
             if (TimeUntilNextSupplyDrop <= 0f)
             {
-                TimeUntilNextSupplyDrop = _supplyDropIntervalSeconds;
-                SpawnSupplyDropAuthoritative();
+                // Reset timer BEFORE attempting spawn so no frame burst or exception loop can ever trigger floods
+                TimeUntilNextSupplyDrop = Mathf.Max(30f, _supplyDropIntervalSeconds);
+                if (GetActiveSupplyDropCount() < MaxActiveSupplyDrops)
+                {
+                    SpawnSupplyDropAuthoritative();
+                }
             }
+        }
+
+        public int GetActiveSupplyDropCount()
+        {
+            for (int i = _activeSupplyDrops.Count - 1; i >= 0; i--)
+            {
+                if (_activeSupplyDrops[i] == null)
+                {
+                    _activeSupplyDrops.RemoveAt(i);
+                }
+            }
+            return _activeSupplyDrops.Count;
         }
 
         public LootContainerInteractable SpawnSupplyDropAuthoritative(Vector2? explicitXZ = null)
         {
             if (IsSpawned && !IsServer) return null;
+
+            if (GetActiveSupplyDropCount() >= MaxActiveSupplyDrops)
+            {
+                Debug.Log($"[ContainerSpawnManager] Supply drop skipped: active cap ({MaxActiveSupplyDrops}) reached.");
+                return null;
+            }
 
             Vector3 landingGround = explicitXZ.HasValue
                 ? SampleDropGround(explicitXZ.Value.x, explicitXZ.Value.y)
@@ -108,6 +171,7 @@ namespace Scorched.Inventory
 
             var container = boxGo.GetComponent<LootContainerInteractable>() ?? boxGo.AddComponent<LootContainerInteractable>();
             container.BeginSkyDropAuthoritative(landingGround.y, _dropHeightAboveTerrain, _descentSpeed);
+            _activeSupplyDrops.Add(container);
 
             var netObj = boxGo.GetComponent<NetworkObject>();
             if (netObj != null && NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer && !netObj.IsSpawned)
@@ -243,6 +307,155 @@ namespace Scorched.Inventory
                 y = Terrain.activeTerrain.SampleHeight(new Vector3(x, 0f, z)) + Terrain.activeTerrain.transform.position.y;
             }
             return new Vector3(x, y, z);
+        }
+
+        /// <summary>
+        /// Phase-locked item tier progression to eliminate early-game RNG disparity.
+        /// Early Game (0:00 - 2:00): 100% Poor
+        /// Mid Game (2:00 - 4:30): 50% Poor / 50% Good
+        /// Late Game (4:30+): 10% Poor / 40% Good / 50% Great
+        /// </summary>
+        public static ItemGrade RollPhaseLockedGrade(float matchElapsedSeconds)
+        {
+            if (matchElapsedSeconds < 120f)
+            {
+                return ItemGrade.Poor;
+            }
+            if (matchElapsedSeconds < 270f)
+            {
+                return (UnityEngine.Random.value < 0.50f) ? ItemGrade.Good : ItemGrade.Poor;
+            }
+
+            float r = UnityEngine.Random.value;
+            if (r < 0.10f) return ItemGrade.Poor;
+            if (r < 0.50f) return ItemGrade.Good;
+            // THE HERMIT modifier: Tier III (Great) loots are disabled
+            if (Scorched.Survival.ScorchedMatchModifierManager.IsModifierActive(Scorched.Survival.MatchModifierId.TheHermit))
+            {
+                return ItemGrade.Good;
+            }
+            return ItemGrade.Great;
+        }
+
+        public static ItemGrade RollCurrentPhaseGrade()
+        {
+            float elapsed = HeatwaveHazardManager.Instance != null
+                ? HeatwaveHazardManager.Instance.MatchElapsedSeconds
+                : 0f;
+            return RollPhaseLockedGrade(elapsed);
+        }
+
+        private static readonly (LootDistrictType district, string[] names)[] DistrictSearchTable = new[]
+        {
+            (LootDistrictType.Administrative, new[] { "_Administrative_District", "Weaponry hangar" }),
+            (LootDistrictType.WaterManufacturing, new[] { "Water_Manufacturing_District", "_Manufacturing_District_TL", "Water Hangar" }),
+            (LootDistrictType.FoodManufacturing, new[] { "Food_Manufacturing_District", "_Manufacturing_District_BL", "Food Hangar" }),
+            (LootDistrictType.Storage, new[] { "_Storage_District", "Medicine Hangar" })
+        };
+
+        /// <summary>
+        /// Automatically assigns every LootContainerInteractable in the scene to its corresponding
+        /// LootDistrictType via hierarchy parentage first, then nearest building Renderer.bounds distance.
+        /// </summary>
+        public static int AssignContainerDistricts()
+        {
+            var districtRoots = new List<(LootDistrictType district, Transform root, List<Bounds> buildingBounds)>(4);
+            for (int i = 0; i < DistrictSearchTable.Length; i++)
+            {
+                var entry = DistrictSearchTable[i];
+                GameObject go = null;
+                for (int n = 0; n < entry.names.Length; n++)
+                {
+                    go = GameObject.Find(entry.names[n]);
+                    if (go != null) break;
+                }
+
+                if (go == null) continue;
+
+                var boundsList = new List<Bounds>();
+                var renderers = go.GetComponentsInChildren<Renderer>(true);
+                for (int r = 0; r < renderers.Length; r++)
+                {
+                    if (renderers[r] == null || renderers[r] is ParticleSystemRenderer) continue;
+                    boundsList.Add(renderers[r].bounds);
+                }
+
+                districtRoots.Add((entry.district, go.transform, boundsList));
+            }
+
+            var containers = LootContainerInteractable.ActiveContainers;
+            int assignedCount = 0;
+
+            for (int i = 0; i < containers.Count; i++)
+            {
+                var c = containers[i];
+                if (c == null) continue;
+
+                if (c.ContainerType == LootContainerType.DropSupplyBox)
+                {
+                    c.SetDistrictType(LootDistrictType.SupplyDrop);
+                    assignedCount++;
+                    continue;
+                }
+
+                if (c.ContainerType == LootContainerType.DeathBag) continue;
+
+                bool matchedByHierarchy = false;
+                for (int d = 0; d < districtRoots.Count; d++)
+                {
+                    if (c.transform.IsChildOf(districtRoots[d].root))
+                    {
+                        c.SetDistrictType(districtRoots[d].district);
+                        matchedByHierarchy = true;
+                        assignedCount++;
+                        break;
+                    }
+                }
+
+                if (matchedByHierarchy) continue;
+
+                // Spatial fallback: nearest Renderer.bounds across the 4 districts
+                Vector3 pos = c.transform.position;
+                float bestSqrDist = float.MaxValue;
+                LootDistrictType bestDistrict = LootDistrictType.Storage;
+                bool foundAny = false;
+
+                for (int d = 0; d < districtRoots.Count; d++)
+                {
+                    var bList = districtRoots[d].buildingBounds;
+                    if (bList.Count > 0)
+                    {
+                        for (int b = 0; b < bList.Count; b++)
+                        {
+                            float sqr = bList[b].SqrDistance(pos);
+                            if (sqr < bestSqrDist)
+                            {
+                                bestSqrDist = sqr;
+                                bestDistrict = districtRoots[d].district;
+                                foundAny = true;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        float sqr = (districtRoots[d].root.position - pos).sqrMagnitude;
+                        if (sqr < bestSqrDist)
+                        {
+                            bestSqrDist = sqr;
+                            bestDistrict = districtRoots[d].district;
+                            foundAny = true;
+                        }
+                    }
+                }
+
+                if (foundAny)
+                {
+                    c.SetDistrictType(bestDistrict);
+                    assignedCount++;
+                }
+            }
+
+            return assignedCount;
         }
     }
 }

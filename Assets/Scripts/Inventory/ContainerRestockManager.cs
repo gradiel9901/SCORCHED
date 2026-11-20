@@ -60,15 +60,8 @@ namespace Scorched.Inventory
 
         private void Update()
         {
-            if (IsSpawned && !IsServer) return;
-
-            _timeUntilNextCheck -= Time.deltaTime;
-            if (_timeUntilNextCheck <= 0f)
-            {
-                float interval = Mathf.Max(1f, _checkIntervalSeconds);
-                _timeUntilNextCheck = interval;
-                CheckAndRestockNowAuthoritative();
-            }
+            // Global wave-synchronized restock disabled to prevent back-to-back double-loot exploits.
+            // Each LootContainerInteractable (InsideChest & OutsideChest) runs its own independent 30.0s cooldown timer.
         }
 
         /// <summary>
@@ -79,7 +72,7 @@ namespace Scorched.Inventory
         {
             if (IsSpawned && !IsServer) return 0;
 
-            var containers = FindObjectsByType<LootContainerInteractable>(FindObjectsSortMode.None);
+            var containers = FindObjectsByType<LootContainerInteractable>();
             int checkedCount = 0;
             int refilledCount = 0;
             int skippedUnlooted = 0;

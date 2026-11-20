@@ -1,0 +1,1013 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &1334326388119419005
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 2.7262752
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: -0.03999998
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 1.6411837
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 919132149155446097, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: m_Name
+      value: Zombie
+      objectReference: {fileID: 0}
+    - target: {fileID: 8804795166771358170, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: fca9a6aaac96fd645b8ed7a7a9960b1d, type: 2}
+    - target: {fileID: 8804795166771358170, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      propertyPath: 'm_Materials.Array.data[1]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 96c8feb1334f5444e8d097971755e5cc, type: 2}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 380721881882646130}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1555284577663629016}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 686213459347917317}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 5977923032503966627}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8789172838418469241}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6607532194078664723}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1741738584054022213}
+    - targetCorrespondingSourceObject: {fileID: 7311561063055367063, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 3231372927098837046}
+    - targetCorrespondingSourceObject: {fileID: 7311561063055367063, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 5140487180059242141}
+    - targetCorrespondingSourceObject: {fileID: -1881965479880549823, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4499338175531542571}
+    - targetCorrespondingSourceObject: {fileID: -1881965479880549823, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2171614703890866382}
+    - targetCorrespondingSourceObject: {fileID: 1945040816612613005, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 9135478436037929727}
+    - targetCorrespondingSourceObject: {fileID: 1945040816612613005, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6840029331707889964}
+    - targetCorrespondingSourceObject: {fileID: -3122781417413711294, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 3089160912890314509}
+    - targetCorrespondingSourceObject: {fileID: -3122781417413711294, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 710800094388180501}
+    - targetCorrespondingSourceObject: {fileID: -2928631036446536291, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2443910725944537532}
+    - targetCorrespondingSourceObject: {fileID: -2928631036446536291, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4154883043576059843}
+    - targetCorrespondingSourceObject: {fileID: -6641415448970445652, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 296943527673010035}
+    - targetCorrespondingSourceObject: {fileID: -6641415448970445652, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 7200534371869034242}
+    - targetCorrespondingSourceObject: {fileID: 1020948974440007045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2460287799790967390}
+    - targetCorrespondingSourceObject: {fileID: 1020948974440007045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1043771127494094156}
+    - targetCorrespondingSourceObject: {fileID: 8587201446677717949, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8551940773042711091}
+    - targetCorrespondingSourceObject: {fileID: 8587201446677717949, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4769876677401523927}
+    - targetCorrespondingSourceObject: {fileID: -7269728169905626603, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 537977163543228019}
+    - targetCorrespondingSourceObject: {fileID: -7269728169905626603, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 5359066301200970422}
+    - targetCorrespondingSourceObject: {fileID: 8515130166721925627, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8113877201089861121}
+    - targetCorrespondingSourceObject: {fileID: 8515130166721925627, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1222341730553264916}
+    - targetCorrespondingSourceObject: {fileID: -706658983441424561, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 4699910759818314711}
+    - targetCorrespondingSourceObject: {fileID: -706658983441424561, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 8563608837158585033}
+  m_SourcePrefab: {fileID: 100100000, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+--- !u!1 &610895904015983600 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 1945040816612613005, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &9135478436037929727
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 610895904015983600}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.11
+  m_Height: 0.44
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.22, z: 0}
+--- !u!114 &6840029331707889964
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 610895904015983600}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 2
+  _damageMultiplier: 0.85
+  _owner: {fileID: 6607532194078664723}
+--- !u!1 &691520764877625960 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: -7269728169905626603, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!135 &537977163543228019
+SphereCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 691520764877625960}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Radius: 0.21
+  m_Center: {x: 0, y: 0.08, z: 0.02}
+--- !u!114 &5359066301200970422
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 691520764877625960}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 1
+  _damageMultiplier: 2.2
+  _owner: {fileID: 6607532194078664723}
+--- !u!1 &2066969061778161144 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 1020948974440007045, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &2460287799790967390
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2066969061778161144}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.1
+  m_Height: 0.28
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.13, z: 0}
+--- !u!114 &1043771127494094156
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2066969061778161144}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 2
+  _damageMultiplier: 0.8
+  _owner: {fileID: 6607532194078664723}
+--- !u!1 &2181170580517324076 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!95 &380721881882646130
+Animator:
+  serializedVersion: 7
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2181170580517324076}
+  m_Enabled: 1
+  m_Avatar: {fileID: 0}
+  m_Controller: {fileID: 9100000, guid: be78c3615c4848240b7f27e6e8a99eb6, type: 2}
+  m_CullingMode: 0
+  m_UpdateMode: 0
+  m_ApplyRootMotion: 0
+  m_LinearVelocityBlending: 0
+  m_StabilizeFeet: 0
+  m_AnimatePhysics: 0
+  m_WarningMessage: 
+  m_HasTransformHierarchy: 1
+  m_AllowConstantClipSamplingOptimization: 1
+  m_KeepAnimatorStateOnDisable: 0
+  m_WriteDefaultValuesOnDisable: 0
+--- !u!114 &1555284577663629016
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2181170580517324076}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 0
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  m_InScenePlacedDisabledByDefault: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  m_InScenePlaced: 0
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 1
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &686213459347917317
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2181170580517324076}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e96cb6065543e43c4a752faaa1468eb1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.Components.NetworkTransform
+  ShowTopMostFoldoutHeaderGroup: 1
+  NetworkTransformExpanded: 0
+  AutoOwnerAuthorityTickOffset: 1
+  PositionInterpolationType: 0
+  RotationInterpolationType: 0
+  ScaleInterpolationType: 0
+  PositionLerpSmoothing: 1
+  PositionMaxInterpolationTime: 0.1
+  RotationLerpSmoothing: 1
+  RotationMaxInterpolationTime: 0.1
+  ScaleLerpSmoothing: 1
+  ScaleMaxInterpolationTime: 0.1
+  AuthorityMode: 0
+  TickSyncChildren: 0
+  UseUnreliableDeltas: 0
+  SyncPositionX: 1
+  SyncPositionY: 1
+  SyncPositionZ: 1
+  SyncRotAngleX: 0
+  SyncRotAngleY: 1
+  SyncRotAngleZ: 0
+  SyncScaleX: 0
+  SyncScaleY: 0
+  SyncScaleZ: 0
+  PositionThreshold: 0.001
+  RotAngleThreshold: 0.01
+  ScaleThreshold: 0.01
+  UseQuaternionSynchronization: 0
+  UseQuaternionCompression: 0
+  UseHalfFloatPrecision: 0
+  InLocalSpace: 0
+  SwitchTransformSpaceWhenParented: 0
+  Interpolate: 1
+  SlerpPosition: 0
+--- !u!195 &5977923032503966627
+NavMeshAgent:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2181170580517324076}
+  m_Enabled: 1
+  m_AgentTypeID: 0
+  m_Radius: 0.42
+  m_Speed: 0.78
+  m_Acceleration: 28
+  avoidancePriority: 50
+  m_AngularSpeed: 720
+  m_StoppingDistance: 0
+  m_AutoTraverseOffMeshLink: 1
+  m_AutoBraking: 0
+  m_AutoRepath: 1
+  m_Height: 1.85
+  m_BaseOffset: 0
+  m_WalkableMask: 4294967295
+  m_ObstacleAvoidanceType: 4
+--- !u!82 &8789172838418469241
+AudioSource:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2181170580517324076}
+  m_Enabled: 1
+  serializedVersion: 4
+  OutputAudioMixerGroup: {fileID: 0}
+  m_audioClip: {fileID: 0}
+  m_Resource: {fileID: 0}
+  m_PlayOnAwake: 0
+  m_Volume: 1
+  m_Pitch: 1
+  Loop: 0
+  Mute: 0
+  Spatialize: 0
+  SpatializePostEffects: 0
+  Priority: 128
+  DopplerLevel: 1
+  MinDistance: 1
+  MaxDistance: 500
+  Pan2D: 0
+  rolloffMode: 0
+  BypassEffects: 0
+  BypassListenerEffects: 0
+  BypassReverbZones: 0
+  rolloffCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  panLevelCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  spreadCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  reverbZoneMixCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+--- !u!114 &6607532194078664723
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2181170580517324076}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7618e6b4ab92a2b49aa6ad3df55e21b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieController
+  ShowTopMostFoldoutHeaderGroup: 1
+  _maxHealth: 100
+  _walkSpeed: 0.78
+  _fastRunSpeed: 5.45
+  _sightRange: 28
+  _closeAwarenessRange: 9
+  _attackReach: 2.15
+  _grabReach: 1.6
+  _playerStrikeDamage: 7
+  _hangarStrikeDamage: 12
+  _grabTickDamage: 2.5
+  _attackCooldown: 1.15
+  _screamDuration: 0.65
+  _screamAttractRadius: 28
+  _screamClip: {fileID: 8300000, guid: fb97362ccce63e04f955334f21633081, type: 3}
+  _groanClip: {fileID: 8300000, guid: cf7815a98ea33c648b8055f73ff57150, type: 3}
+  _attackClip: {fileID: 8300000, guid: 8345168363fc57d41a1e4d611d8fbd58, type: 3}
+  _deathClip: {fileID: 8300000, guid: 8cf29b13eed6a1c438902f23b03b671d, type: 3}
+  _groanClips:
+  - {fileID: 8300000, guid: cf7815a98ea33c648b8055f73ff57150, type: 3}
+  - {fileID: 8300000, guid: d7d7f302c74d3bb41b1015d3643e1210, type: 3}
+  - {fileID: 8300000, guid: e600f159cef7f8f49a70a75cd03f122c, type: 3}
+  - {fileID: 8300000, guid: d04404411cee2a543ac5e4bcab610f8d, type: 3}
+  _screamClips:
+  - {fileID: 8300000, guid: fb97362ccce63e04f955334f21633081, type: 3}
+  - {fileID: 8300000, guid: 92be7746c08d21b46a837d65209fc763, type: 3}
+  - {fileID: 8300000, guid: ad5a87c1c9461894392f18fe03fe8c60, type: 3}
+  _chaseClips:
+  - {fileID: 8300000, guid: b8633604da703444bb177e38f81cb504, type: 3}
+  - {fileID: 8300000, guid: bd1c353b210cee746a0e99f280296ffd, type: 3}
+  - {fileID: 8300000, guid: 1ce7807be7bb0634883016d1569c3d13, type: 3}
+  _attackClips:
+  - {fileID: 8300000, guid: 8345168363fc57d41a1e4d611d8fbd58, type: 3}
+  - {fileID: 8300000, guid: 171c7e28be4bed4459bdf2d403041472, type: 3}
+  - {fileID: 8300000, guid: 50f552a807894b54cb5e12b1ea45f018, type: 3}
+  _grabClips:
+  - {fileID: 8300000, guid: 8d6560ea553b3e4478fb7a4b2a664378, type: 3}
+  - {fileID: 8300000, guid: 4f3be90c9a9608c419f1047e76840d8c, type: 3}
+  _climbClips:
+  - {fileID: 8300000, guid: 5931c07752b67a84183333b2d2e23321, type: 3}
+  - {fileID: 8300000, guid: 2138574d8eee9164a950d385fa455e1f, type: 3}
+  _vaultClips:
+  - {fileID: 8300000, guid: cd192db598cef314686ed61f81d3f4f0, type: 3}
+  - {fileID: 8300000, guid: 2536292d38cfa7948a7ebda7cdc28e44, type: 3}
+  _painClips:
+  - {fileID: 8300000, guid: 026b3f89dd0fd5148b1d3b6def6951ac, type: 3}
+  - {fileID: 8300000, guid: 850ede4df9064614e825331dfab9a9c8, type: 3}
+  _deathClips:
+  - {fileID: 8300000, guid: 8cf29b13eed6a1c438902f23b03b671d, type: 3}
+  - {fileID: 8300000, guid: 9aeec00a0fb375443ad0b0f1b2c41e3c, type: 3}
+  - {fileID: 8300000, guid: 5b535538e0b53364cb50eb30891e9f64, type: 3}
+  _walkStepClips:
+  - {fileID: 8300000, guid: 20b2fa90310c0974f9c7e7afbb3aa8dc, type: 3}
+  - {fileID: 8300000, guid: 885e08173c561ff4ba13cee6acb65239, type: 3}
+  _runStepClips:
+  - {fileID: 8300000, guid: 2e166ccaaf2e56943abb1a5fda6a46c2, type: 3}
+  - {fileID: 8300000, guid: 4911f158a1139f943b68f06f1068ad37, type: 3}
+  _hangarBashClips:
+  - {fileID: 8300000, guid: 8b8322ef74c0c5f47bc7f02e75acde37, type: 3}
+  - {fileID: 8300000, guid: d389b1453830c704ab5c7493273e4731, type: 3}
+--- !u!82 &1741738584054022213
+AudioSource:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2181170580517324076}
+  m_Enabled: 1
+  serializedVersion: 4
+  OutputAudioMixerGroup: {fileID: 0}
+  m_audioClip: {fileID: 0}
+  m_Resource: {fileID: 0}
+  m_PlayOnAwake: 0
+  m_Volume: 1
+  m_Pitch: 1
+  Loop: 0
+  Mute: 0
+  Spatialize: 0
+  SpatializePostEffects: 0
+  Priority: 128
+  DopplerLevel: 1
+  MinDistance: 1
+  MaxDistance: 500
+  Pan2D: 0
+  rolloffMode: 0
+  BypassEffects: 0
+  BypassListenerEffects: 0
+  BypassReverbZones: 0
+  rolloffCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  panLevelCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  spreadCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  reverbZoneMixCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+--- !u!1 &3553490816198149329 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: -6641415448970445652, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &296943527673010035
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3553490816198149329}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.28
+  m_Height: 0.62
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.06, z: 0}
+--- !u!114 &7200534371869034242
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3553490816198149329}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 0
+  _damageMultiplier: 1.2
+  _owner: {fileID: 6607532194078664723}
+--- !u!1 &5034764147173242336 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: -2928631036446536291, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &2443910725944537532
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5034764147173242336}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.11
+  m_Height: 0.44
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.22, z: 0}
+--- !u!114 &4154883043576059843
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5034764147173242336}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 2
+  _damageMultiplier: 0.85
+  _owner: {fileID: 6607532194078664723}
+--- !u!1 &5056939983879066175 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: -3122781417413711294, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &3089160912890314509
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5056939983879066175}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.13
+  m_Height: 0.44
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.21, z: 0}
+--- !u!114 &710800094388180501
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5056939983879066175}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 2
+  _damageMultiplier: 0.85
+  _owner: {fileID: 6607532194078664723}
+--- !u!1 &7255205551035246982 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 8515130166721925627, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &8113877201089861121
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7255205551035246982}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.1
+  m_Height: 0.28
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.13, z: 0}
+--- !u!114 &1222341730553264916
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7255205551035246982}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 2
+  _damageMultiplier: 0.8
+  _owner: {fileID: 6607532194078664723}
+--- !u!1 &7256719163931698994 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: -706658983441424561, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &4699910759818314711
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7256719163931698994}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.09
+  m_Height: 0.26
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.12, z: 0}
+--- !u!114 &8563608837158585033
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7256719163931698994}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 2
+  _damageMultiplier: 0.8
+  _owner: {fileID: 6607532194078664723}
+--- !u!1 &7327256537263217600 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 8587201446677717949, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &8551940773042711091
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7327256537263217600}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.09
+  m_Height: 0.26
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.12, z: 0}
+--- !u!114 &4769876677401523927
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7327256537263217600}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 2
+  _damageMultiplier: 0.8
+  _owner: {fileID: 6607532194078664723}
+--- !u!1 &8603441655173194300 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: -1881965479880549823, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &4499338175531542571
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8603441655173194300}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.13
+  m_Height: 0.44
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.21, z: 0}
+--- !u!114 &2171614703890866382
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8603441655173194300}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 2
+  _damageMultiplier: 0.85
+  _owner: {fileID: 6607532194078664723}
+--- !u!1 &8643420110296949738 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 7311561063055367063, guid: 502ab72ac9a2b154d89ea214104fcc1b, type: 3}
+  m_PrefabInstance: {fileID: 1334326388119419005}
+  m_PrefabAsset: {fileID: 0}
+--- !u!136 &3231372927098837046
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8643420110296949738}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.25
+  m_Height: 0.36
+  m_Direction: 1
+  m_Center: {x: 0, y: 0.03, z: 0}
+--- !u!114 &5140487180059242141
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8643420110296949738}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 89f2be72c86477041afe31afc308bac5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.AI.PveZombieHitbox
+  _zone: 0
+  _damageMultiplier: 1
+  _owner: {fileID: 6607532194078664723}

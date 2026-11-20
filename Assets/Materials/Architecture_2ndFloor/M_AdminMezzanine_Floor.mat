@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: M_AdminMezzanine_Floor
+  m_Shader: {fileID: 4800000, guid: 4b04978ff0df04940ab8699e17ed36d6, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 1
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _BaseMap:
+        m_Texture: {fileID: 2800000, guid: 80ff8ce9d577a314a9da0e2134994a3e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _BumpMap:
+        m_Texture: {fileID: 2800000, guid: bafcf63e921a10d4287c921dff19c84a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _MaskMap:
+        m_Texture: {fileID: 2800000, guid: e24b1e38c243343459d783bd18c48359, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _BumpScale: 1.35
+    - _Metallic: 0.90
+    - _OcclusionStrength: 0.85
+    - _RustAmount: 0.30
+    - _Smoothness: 0.74
+    - _TriplanarScale: 0.55
+    - _TriplanarSharpness: 4
+    - _UseTriplanar: 0.25
+    - _VertexAOStrength: 0.65
+    m_Colors:
+    - _BaseColor: {r: 0.78, g: 0.8, b: 0.82, a: 1}
+    - _EdgeWearColor: {r: 0.32, g: 0.17, b: 0.09, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

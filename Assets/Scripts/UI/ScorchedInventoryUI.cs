@@ -67,6 +67,8 @@ namespace Scorched.UI
             SetVisible(false);
         }
 
+        private Unity.Netcode.NetworkObject _boundLocalPlayer;
+
         public void SetVisible(bool visible)
         {
             _isVisible = visible;
@@ -82,16 +84,45 @@ namespace Scorched.UI
             else
             {
                 EnsureEventSystemExists();
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                var netObj = Unity.Netcode.NetworkManager.Singleton?.LocalClient?.PlayerObject;
+                if (netObj != null) BindToLocalPlayer(netObj);
+                else if (PlayerInventoryController.LocalInstance != null) BindInventory(PlayerInventoryController.LocalInstance);
                 RefreshAll();
+            }
+        }
+
+        public void BindToLocalPlayer(Unity.Netcode.NetworkObject playerObject)
+        {
+            if (playerObject == null) return;
+            _boundLocalPlayer = playerObject;
+            var inv = playerObject.GetComponent<PlayerInventoryController>();
+            if (inv != null && inv != _boundInventory)
+            {
+                BindInventory(inv);
+                if (_isVisible) RefreshAll();
             }
         }
 
         private void Update()
         {
+            if (_boundLocalPlayer == null && Unity.Netcode.NetworkManager.Singleton?.LocalClient?.PlayerObject != null)
+            {
+                BindToLocalPlayer(Unity.Netcode.NetworkManager.Singleton.LocalClient.PlayerObject);
+            }
+
             if (!_isVisible) return;
 
-            var localInv = PlayerInventoryController.LocalInstance;
-            if (localInv != _boundInventory)
+            if (Cursor.lockState != CursorLockMode.None || !Cursor.visible)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+
+            var localInv = PlayerInventoryController.LocalInstance
+                        ?? Unity.Netcode.NetworkManager.Singleton?.LocalClient?.PlayerObject?.GetComponent<PlayerInventoryController>();
+            if (localInv != null && localInv != _boundInventory)
             {
                 BindInventory(localInv);
                 RefreshAll();
@@ -379,8 +410,16 @@ namespace Scorched.UI
         public void HandleItemRightClick(InventoryItemInstance inst)
         {
             if (inst == null || _boundInventory == null) return;
+            if (ExtractionUIController.Instance != null && ExtractionUIController.Instance.IsVisible)
+            {
+                ExtractionUIController.Instance.TryQueueItem(inst);
+                return;
+            }
+
             var def = ScorchedItemCatalog.Instance != null ? ScorchedItemCatalog.Instance.GetDefinition(inst.Id) : null;
-            if (def != null && def.IsConsumable)
+            if ((def != null && (def.IsConsumable || def.IsAttachment)) ||
+                ScorchedItemCatalog.IsAttachment(inst.Id) ||
+                inst.Id == ItemId.Weapon_AK47)
             {
                 _boundInventory.RequestUseItem(inst.InstanceGuid);
             }
@@ -415,6 +454,10 @@ namespace Scorched.UI
             if (_draggedItem == null) return;
 
             bool insideGrid = TryScreenPosToGridCell(eventData.position, _draggedItem.Id, out int gx, out int gy);
+            bool overExtraction = !insideGrid
+                && ExtractionUIController.Instance != null
+                && ExtractionUIController.Instance.IsVisible
+                && ExtractionUIController.Instance.IsScreenPointOverDepositZone(eventData.position);
 
             if (_dragGhost != null)
             {
@@ -424,7 +467,9 @@ namespace Scorched.UI
                 {
                     ghostImg.color = insideGrid
                         ? new Color(1f, 1f, 1f, 0.84f)
-                        : new Color(1f, 0.45f, 0.25f, 0.86f);
+                        : (overExtraction
+                            ? new Color(0.28f, 0.90f, 0.76f, 0.92f)
+                            : new Color(1f, 0.45f, 0.25f, 0.86f));
                 }
             }
 
@@ -459,6 +504,14 @@ namespace Scorched.UI
                 {
                     _boundInventory.RequestMoveItem(inst.InstanceGuid, gx, gy);
                 }
+                return;
+            }
+
+            if (ExtractionUIController.Instance != null
+                && ExtractionUIController.Instance.IsVisible
+                && ExtractionUIController.Instance.IsScreenPointOverDepositZone(eventData.position))
+            {
+                ExtractionUIController.Instance.TryQueueItem(inst);
                 return;
             }
 
@@ -561,11 +614,9 @@ namespace Scorched.UI
 
         private static void EnsureEventSystemExists()
         {
-            if (EventSystem.current == null)
-            {
-                var es = new GameObject("EventSystem", typeof(EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
-                DontDestroyOnLoad(es);
-            }
+            if (EventSystem.current != null || FindAnyObjectByType<EventSystem>() != null) return;
+            var es = new GameObject("EventSystem", typeof(EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
+            DontDestroyOnLoad(es);
         }
 
         private class InventoryItemWidgetHandler : MonoBehaviour, IPointerClickHandler, IBeginDragHandler, IDragHandler, IEndDragHandler

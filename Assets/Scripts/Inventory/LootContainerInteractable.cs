@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Unity.Collections;
 using Unity.Netcode;
 using UnityEngine;
+using Scorched.Survival;
 
 namespace Scorched.Inventory
 {
@@ -12,6 +13,15 @@ namespace Scorched.Inventory
         OutsideChest = 1,
         DropSupplyBox = 2,
         DeathBag = 3
+    }
+
+    public enum LootDistrictType : byte
+    {
+        Administrative = 0,
+        WaterManufacturing = 1,
+        FoodManufacturing = 2,
+        Storage = 3,
+        SupplyDrop = 4
     }
 
     [Serializable]
@@ -32,7 +42,12 @@ namespace Scorched.Inventory
     {
         [Header("Container Configuration")]
         [SerializeField] private LootContainerType _containerType = LootContainerType.InsideChest;
+        [SerializeField] private LootDistrictType _districtType = LootDistrictType.Storage;
         [SerializeField] private float _scavengeHoldDuration = 0f;
+        [SerializeField] private bool _matchLootEnabled = true;
+
+        [Header("Multi-Material Loot Highlight Overlay")]
+        [SerializeField] private Material _highlightOverlayMaterial;
 
         [Header("Sky Drop Descent (DropSupplyBox Only)")]
         [SerializeField] private bool _startsDescending = false;
@@ -40,8 +55,20 @@ namespace Scorched.Inventory
         [SerializeField] private float _targetGroundY = 0f;
         public float TargetGroundY => _targetGroundY;
 
+        public const float CONTAINER_COOLDOWN_SECONDS = 30.0f;
+
         public readonly NetworkVariable<bool> NetworkIsOpened = new NetworkVariable<bool>(
             false,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<bool> IsOnCooldown = new NetworkVariable<bool>(
+            false,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<float> CooldownSecondsRemaining = new NetworkVariable<float>(
+            0f,
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
 
@@ -55,6 +82,11 @@ namespace Scorched.Inventory
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
 
+        public readonly NetworkVariable<bool> NetworkMatchLootEnabled = new NetworkVariable<bool>(
+            true,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
+
         public readonly NetworkVariable<FixedString4096Bytes> NetworkLootState = new NetworkVariable<FixedString4096Bytes>(
             new FixedString4096Bytes(),
             NetworkVariableReadPermission.Everyone,
@@ -65,27 +97,74 @@ namespace Scorched.Inventory
         private bool _localOpened = false;
         private bool _localLootRolled = false;
         private bool _hasItemsTaken = false;
+        private float _lastItemTakenUnscaledTime = -1f;
+        private bool _isGeneratingOrSyncingLoot = false;
+        private float _syncPendingUntil = -1f;
+        private bool _localOnCooldown = false;
+        private float _localCooldownRemaining = 0f;
+        private float _nextRestockTime = -1f;
+        private int _lastBroadcastCooldownCeil = -1;
         private int _rollGeneration = 0;
         private bool _descendingActive = false;
         private ParticleSystem _smokePlume;
         private GameObject _beaconColumn;
         private Collider[] _colliders;
         private readonly Dictionary<Material, Color> _originalBaseColors = new Dictionary<Material, Color>();
+        private readonly Dictionary<MeshRenderer, Material[]> _originalRendererMaterials = new Dictionary<MeshRenderer, Material[]>();
+        private static Material s_fallbackHighlightMat;
+        public static readonly List<LootContainerInteractable> ActiveContainers = new List<LootContainerInteractable>(64);
 
         public LootContainerType ContainerType => _containerType;
+        public LootDistrictType DistrictType => _districtType;
         public float ScavengeHoldDuration => _scavengeHoldDuration;
         public bool IsOpened => IsSpawned ? NetworkIsOpened.Value : _localOpened;
+        public bool IsEligibleForCooldownRestock => _containerType == LootContainerType.InsideChest || _containerType == LootContainerType.OutsideChest;
+        public bool OnCooldown => IsSpawned ? IsOnCooldown.Value : _localOnCooldown;
+        public float RemainingCooldownSeconds => IsSpawned ? CooldownSecondsRemaining.Value : _localCooldownRemaining;
         public bool HasLanded => IsSpawned ? NetworkHasLanded.Value : !_descendingActive;
-        public bool HasRolledLoot => IsSpawned ? NetworkLootRolled.Value : _localLootRolled;
+        public bool HasRolledLoot => IsSpawned ? (NetworkLootRolled.Value || _localLootRolled) : _localLootRolled;
         public bool HasBeenLooted => IsOpened || _hasItemsTaken;
-        public bool CanScavenge => !IsOpened && HasLanded;
+        public bool HasTakenAnyItem => _hasItemsTaken;
+        public float LastItemTakenTime => _lastItemTakenUnscaledTime;
+        public bool IsMatchLootEnabled => IsSpawned ? NetworkMatchLootEnabled.Value : _matchLootEnabled;
+        public bool IsGeneratingOrSyncingLoot => _isGeneratingOrSyncingLoot && Time.unscaledTime < _syncPendingUntil;
+        public bool CanScavenge => IsMatchLootEnabled && !IsOpened && !OnCooldown && HasLanded;
         public IReadOnlyList<ContainerLootEntry> LootItems => _lootItems;
 
         public event Action OnLootChanged;
 
+        /// <summary>
+        /// Server/offline authoritative toggle for PVE hangar randomized subsets.
+        /// Inactive containers behave purely as static environment props without highlight overlays.
+        /// </summary>
+        public void SetMatchLootEnabledAuthoritative(bool enabled)
+        {
+            if (IsSpawned && !IsServer) return;
+            _matchLootEnabled = enabled;
+            if (IsSpawned && IsServer)
+            {
+                NetworkMatchLootEnabled.Value = enabled;
+            }
+            ApplyVisualState();
+        }
+
         public void ConfigureType(LootContainerType containerType)
         {
             _containerType = containerType;
+            if (_containerType == LootContainerType.DropSupplyBox)
+            {
+                _districtType = LootDistrictType.SupplyDrop;
+            }
+        }
+
+        public void SetDistrictType(LootDistrictType district)
+        {
+            _districtType = district;
+        }
+
+        public void SetHighlightOverlayMaterial(Material mat)
+        {
+            _highlightOverlayMaterial = mat;
         }
 
         public void BeginSkyDropAuthoritative(float groundY, float dropHeightAboveGround = 70f, float descentSpeed = 8f)
@@ -127,6 +206,19 @@ namespace Scorched.Inventory
             return Mathf.Max(0f, pivotMinusBottom);
         }
 
+        private void OnEnable()
+        {
+            if (!ActiveContainers.Contains(this))
+            {
+                ActiveContainers.Add(this);
+            }
+        }
+
+        private void OnDisable()
+        {
+            ActiveContainers.Remove(this);
+        }
+
         private void Awake()
         {
             _colliders = GetComponentsInChildren<Collider>();
@@ -159,9 +251,13 @@ namespace Scorched.Inventory
                     NetworkIsOpened.Value = _localOpened;
                     SyncLootStateAuthoritative();
                 }
+
+                NetworkMatchLootEnabled.Value = _matchLootEnabled;
             }
 
             NetworkIsOpened.OnValueChanged += HandleOpenedStateChanged;
+            IsOnCooldown.OnValueChanged += HandleOpenedStateChanged;
+            NetworkMatchLootEnabled.OnValueChanged += HandleOpenedStateChanged;
             NetworkHasLanded.OnValueChanged += HandleLandedStateChanged;
             NetworkLootRolled.OnValueChanged += HandleLootRolledChanged;
             NetworkLootState.OnValueChanged += HandleLootStateChanged;
@@ -181,6 +277,8 @@ namespace Scorched.Inventory
         public override void OnNetworkDespawn()
         {
             NetworkIsOpened.OnValueChanged -= HandleOpenedStateChanged;
+            IsOnCooldown.OnValueChanged -= HandleOpenedStateChanged;
+            NetworkMatchLootEnabled.OnValueChanged -= HandleOpenedStateChanged;
             NetworkHasLanded.OnValueChanged -= HandleLandedStateChanged;
             NetworkLootRolled.OnValueChanged -= HandleLootRolledChanged;
             NetworkLootState.OnValueChanged -= HandleLootStateChanged;
@@ -194,6 +292,7 @@ namespace Scorched.Inventory
                 _descendingActive = true;
                 EnsureSupplyDropVisuals();
             }
+            ApplyVisualState();
         }
 
         private void Update()
@@ -219,6 +318,26 @@ namespace Scorched.Inventory
                     }
                 }
             }
+
+            if (IsEligibleForCooldownRestock && _localOnCooldown && (!IsSpawned || IsServer))
+            {
+                float remaining = Mathf.Max(0f, _nextRestockTime - Time.time);
+                _localCooldownRemaining = remaining;
+                int ceil = Mathf.CeilToInt(remaining);
+                if (ceil != _lastBroadcastCooldownCeil)
+                {
+                    _lastBroadcastCooldownCeil = ceil;
+                    if (IsSpawned && IsServer)
+                    {
+                        CooldownSecondsRemaining.Value = remaining;
+                    }
+                }
+
+                if (remaining <= 0f)
+                {
+                    TryRefillIfLootedAuthoritative();
+                }
+            }
         }
 
         private void HandleOpenedStateChanged(bool previous, bool current)
@@ -235,18 +354,45 @@ namespace Scorched.Inventory
             }
         }
 
+        private static readonly int BaseColorShaderId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorShaderId = Shader.PropertyToID("_Color");
+        private static MaterialPropertyBlock s_beaconPropBlock;
+
         private void OnLandedEffect()
         {
             if (_beaconColumn != null)
             {
                 var r = _beaconColumn.GetComponent<Renderer>();
-                if (r != null && r.material != null)
+                Material sharedMat = r != null ? r.sharedMaterial : null;
+                if (r != null && sharedMat != null)
                 {
-                    Color c = r.material.color;
+                    s_beaconPropBlock ??= new MaterialPropertyBlock();
+                    r.GetPropertyBlock(s_beaconPropBlock);
+                    Color c = sharedMat.HasProperty(BaseColorShaderId)
+                        ? sharedMat.GetColor(BaseColorShaderId)
+                        : (sharedMat.HasProperty(ColorShaderId) ? sharedMat.GetColor(ColorShaderId) : Color.white);
                     c.a = 0.14f;
-                    r.material.color = c;
+                    s_beaconPropBlock.SetColor(BaseColorShaderId, c);
+                    s_beaconPropBlock.SetColor(ColorShaderId, c);
+                    r.SetPropertyBlock(s_beaconPropBlock);
                 }
             }
+        }
+
+        private Material ResolveHighlightOverlayMaterial()
+        {
+            if (_highlightOverlayMaterial != null) return _highlightOverlayMaterial;
+            if (s_fallbackHighlightMat == null)
+            {
+                s_fallbackHighlightMat = Resources.Load<Material>("M_LootHighlightOverlay");
+#if UNITY_EDITOR
+                if (s_fallbackHighlightMat == null)
+                {
+                    s_fallbackHighlightMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/M_LootHighlightOverlay.mat");
+                }
+#endif
+            }
+            return s_fallbackHighlightMat;
         }
 
         private void ApplyVisualState()
@@ -257,21 +403,56 @@ namespace Scorched.Inventory
                 if (_beaconColumn != null) _beaconColumn.SetActive(false);
             }
 
-            // Subtle dim tint on opened/looted renderers; restore cached original color when refilled
-            var renderers = GetComponentsInChildren<Renderer>();
-            for (int i = 0; i < renderers.Length; i++)
-            {
-                if (renderers[i] == null || renderers[i] is ParticleSystemRenderer) continue;
-                foreach (var mat in renderers[i].materials)
-                {
-                    if (mat == null || !mat.HasProperty("_BaseColor")) continue;
-                    if (!_originalBaseColors.TryGetValue(mat, out Color originalColor))
-                    {
-                        originalColor = mat.GetColor("_BaseColor");
-                        _originalBaseColors[mat] = originalColor;
-                    }
+            Material overlayMat = ResolveHighlightOverlayMaterial();
+            bool matchEnabled = IsMatchLootEnabled;
+            bool showHighlight = matchEnabled && !IsOpened && !OnCooldown && _containerType != LootContainerType.DeathBag && overlayMat != null;
 
-                    mat.SetColor("_BaseColor", IsOpened ? originalColor * 0.55f : originalColor);
+            var meshRenderers = GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < meshRenderers.Length; i++)
+            {
+                var mr = meshRenderers[i];
+                if (mr == null) continue;
+                if (_beaconColumn != null && (mr.gameObject == _beaconColumn || mr.transform.IsChildOf(_beaconColumn.transform))) continue;
+
+                if (!_originalRendererMaterials.TryGetValue(mr, out Material[] origMats))
+                {
+                    var current = mr.sharedMaterials;
+                    var cleanList = new List<Material>(current.Length);
+                    for (int m = 0; m < current.Length; m++)
+                    {
+                        var mat = current[m];
+                        if (mat == null) continue;
+                        if (mat == overlayMat || mat.name.Contains("LootHighlightOverlay")) continue;
+                        cleanList.Add(mat);
+                    }
+                    origMats = cleanList.ToArray();
+                    _originalRendererMaterials[mr] = origMats;
+                }
+
+                if (showHighlight)
+                {
+                    var layered = new Material[origMats.Length + 1];
+                    for (int m = 0; m < origMats.Length; m++) layered[m] = origMats[m];
+                    layered[origMats.Length] = overlayMat;
+                    mr.sharedMaterials = layered;
+                }
+                else
+                {
+                    mr.sharedMaterials = origMats;
+                }
+
+                // Subtle dim tint on opened/looted base materials without mutating shared material assets
+                if (!matchEnabled && !IsOpened)
+                {
+                    mr.SetPropertyBlock(null, 0);
+                }
+                else if (origMats.Length > 0 && origMats[0] != null && origMats[0].HasProperty("_BaseColor"))
+                {
+                    var mpb = new MaterialPropertyBlock();
+                    mr.GetPropertyBlock(mpb, 0);
+                    Color baseCol = origMats[0].GetColor("_BaseColor");
+                    mpb.SetColor("_BaseColor", IsOpened ? baseCol * 0.55f : baseCol);
+                    mr.SetPropertyBlock(mpb, 0);
                 }
             }
         }
@@ -280,7 +461,13 @@ namespace Scorched.Inventory
         {
             if (current && !IsServer)
             {
-                ApplySerializedLootState(NetworkLootState.Value.ToString());
+                _localLootRolled = true;
+                string packed = NetworkLootState.Value.ToString();
+                if (!string.IsNullOrEmpty(packed))
+                {
+                    ApplySerializedLootState(packed);
+                    _isGeneratingOrSyncingLoot = false;
+                }
             }
             OnLootChanged?.Invoke();
         }
@@ -288,7 +475,44 @@ namespace Scorched.Inventory
         private void HandleLootStateChanged(FixedString4096Bytes previous, FixedString4096Bytes current)
         {
             if (IsServer) return;
-            ApplySerializedLootState(current.ToString());
+            string packed = current.ToString();
+            if (string.IsNullOrEmpty(packed) && !IsOpened && !_hasItemsTaken && _isGeneratingOrSyncingLoot && _lootItems.Count > 0)
+            {
+                return;
+            }
+            ApplySerializedLootState(packed);
+            if (!string.IsNullOrEmpty(packed) || IsOpened || _hasItemsTaken)
+            {
+                _isGeneratingOrSyncingLoot = false;
+            }
+            OnLootChanged?.Invoke();
+        }
+
+        [Rpc(SendTo.NotServer)]
+        private void ReceiveContainerLootClientRpc(string packedLoot, bool hasRolled, bool hasTaken, bool isOpened)
+        {
+            if (IsServer) return;
+            ApplyClientRpcLootSnapshot(packedLoot, hasRolled, hasTaken, isOpened);
+        }
+
+        private void ApplyClientRpcLootSnapshot(string packedLoot, bool hasRolled, bool hasTaken, bool isOpened)
+        {
+            _localLootRolled = hasRolled;
+            _hasItemsTaken = _hasItemsTaken || hasTaken;
+            if (hasTaken)
+            {
+                _lastItemTakenUnscaledTime = Time.unscaledTime;
+            }
+            if (isOpened)
+            {
+                _localOpened = true;
+            }
+
+            if (!string.IsNullOrEmpty(packedLoot) || hasTaken || isOpened)
+            {
+                ApplySerializedLootState(packedLoot ?? string.Empty);
+                _isGeneratingOrSyncingLoot = false;
+            }
             OnLootChanged?.Invoke();
         }
 
@@ -305,7 +529,15 @@ namespace Scorched.Inventory
 
         public string GetPromptLabel()
         {
-            if (IsOpened) return "LOOTED (EMPTY)";
+            if (IsOpened || OnCooldown)
+            {
+                if (OnCooldown && IsEligibleForCooldownRestock)
+                {
+                    int secs = Mathf.Max(1, Mathf.CeilToInt(RemainingCooldownSeconds));
+                    return $"EMPTY // RESTOCKS IN {secs}s";
+                }
+                return "LOOTED (EMPTY)";
+            }
             if (!HasLanded) return "SUPPLY DROP DESCENDING...";
             string title = _containerType switch
             {
@@ -317,9 +549,23 @@ namespace Scorched.Inventory
             return $"[E] Open {title}";
         }
 
+        private bool _recordedCareerLoot = false;
+
         public void RequestOpen(PlayerInventoryController playerInventory)
         {
             if (!CanScavenge || playerInventory == null) return;
+
+            if (!_recordedCareerLoot && (!playerInventory.IsSpawned || playerInventory.IsOwner))
+            {
+                _recordedCareerLoot = true;
+                Scorched.Backend.ScorchedFirebaseManager.Instance?.RecordContainerLootedProgression();
+            }
+
+            if (IsSpawned && !IsServer && !HasRolledLoot)
+            {
+                _isGeneratingOrSyncingLoot = true;
+                _syncPendingUntil = Time.unscaledTime + 2.0f;
+            }
 
             if (!IsSpawned)
             {
@@ -366,7 +612,7 @@ namespace Scorched.Inventory
             if (!CanScavenge || inv == null) return;
             if (!IsWithinReach(inv.transform.position, 4.75f)) return;
 
-            EnsureLootRolledAuthoritative();
+            EnsureLootRolledAuthoritative(inv);
             if (_lootItems.Count == 0)
             {
                 MarkContainerEmptyAuthoritative();
@@ -375,10 +621,10 @@ namespace Scorched.Inventory
 
         internal void TryExecuteTakeItemFromPlayerRpc(PlayerInventoryController inv, string entryGuid)
         {
-            if (!HasLanded || inv == null || string.IsNullOrEmpty(entryGuid)) return;
+            if (!IsMatchLootEnabled || !HasLanded || inv == null || string.IsNullOrEmpty(entryGuid)) return;
             if (!IsWithinReach(inv.transform.position, 4.75f)) return;
 
-            EnsureLootRolledAuthoritative();
+            EnsureLootRolledAuthoritative(inv);
 
             int foundIdx = -1;
             for (int i = 0; i < _lootItems.Count; i++)
@@ -398,6 +644,7 @@ namespace Scorched.Inventory
             }
 
             _hasItemsTaken = true;
+            _lastItemTakenUnscaledTime = Time.unscaledTime;
             _lootItems.RemoveAt(foundIdx);
             SyncLootStateAuthoritative();
 
@@ -416,7 +663,7 @@ namespace Scorched.Inventory
             if (!HasLanded || inv == null) return;
             if (!IsWithinReach(inv.transform.position, 4.75f)) return;
 
-            EnsureLootRolledAuthoritative();
+            EnsureLootRolledAuthoritative(inv);
             if (_lootItems.Count == 0)
             {
                 MarkContainerEmptyAuthoritative();
@@ -455,6 +702,7 @@ namespace Scorched.Inventory
             if (taken > 0)
             {
                 _hasItemsTaken = true;
+                _lastItemTakenUnscaledTime = Time.unscaledTime;
                 inv.RaiseNotice(_lootItems.Count == 0
                     ? $"LOOTED {taken} ITEM{(taken > 1 ? "S" : "")}"
                     : $"LOOTED {taken} ITEM{(taken > 1 ? "S" : "")} (BACKPACK FULL)");
@@ -466,13 +714,14 @@ namespace Scorched.Inventory
             }
         }
 
-        public bool IsWithinReach(Vector3 playerWorldPos, float maxSurfaceDistance = 4.75f)
+        public bool IsWithinReach(Vector3 playerWorldPos, float maxSurfaceDistance = 4.5f)
         {
             if (_colliders == null || _colliders.Length == 0)
             {
                 _colliders = GetComponentsInChildren<Collider>(true);
             }
 
+            Vector3 chestWorldPos = playerWorldPos + Vector3.up * 1.15f;
             float minDist = float.MaxValue;
             if (_colliders != null)
             {
@@ -482,8 +731,11 @@ namespace Scorched.Inventory
                     if (col == null || !col.enabled || col.isTrigger) continue;
                     if (col is MeshCollider mc && mc.sharedMesh == null) continue;
 
-                    Vector3 closest = col.ClosestPoint(playerWorldPos);
-                    float d = Vector3.Distance(closest, playerWorldPos);
+                    Vector3 closestFeet = col.ClosestPoint(playerWorldPos);
+                    float dFeet = Vector3.Distance(closestFeet, playerWorldPos);
+                    Vector3 closestChest = col.ClosestPoint(chestWorldPos);
+                    float dChest = Vector3.Distance(closestChest, chestWorldPos);
+                    float d = Mathf.Min(dFeet, dChest);
                     if (d < minDist) minDist = d;
                 }
             }
@@ -496,9 +748,13 @@ namespace Scorched.Inventory
             return Vector3.Distance(playerWorldPos, transform.position) <= maxSurfaceDistance + 2.5f;
         }
 
-        private void EnsureLootRolledAuthoritative()
+        private void EnsureLootRolledAuthoritative(PlayerInventoryController openingPlayer = null)
         {
-            if (HasRolledLoot) return;
+            if (HasRolledLoot)
+            {
+                SanitizeLootForPlayerAuthoritative(openingPlayer);
+                return;
+            }
             if (_containerType == LootContainerType.DeathBag)
             {
                 _localLootRolled = true;
@@ -509,7 +765,43 @@ namespace Scorched.Inventory
                 SyncLootStateAuthoritative();
                 return;
             }
-            RollNewLootAuthoritative();
+            RollNewLootAuthoritative(openingPlayer);
+        }
+
+        private void SanitizeLootForPlayerAuthoritative(PlayerInventoryController openingPlayer)
+        {
+            if (openingPlayer == null || !openingPlayer.HasCraftedAK47 || _containerType == LootContainerType.DeathBag)
+            {
+                return;
+            }
+
+            int completedWaves = HeatwaveHazardManager.Instance != null
+                ? HeatwaveHazardManager.Instance.CompletedHazardWaveCount
+                : 0;
+
+            bool changed = false;
+            for (int i = 0; i < _lootItems.Count; i++)
+            {
+                if (ScorchedItemCatalog.IsAK47Part(_lootItems[i].Id))
+                {
+                    ItemId replacementId = completedWaves >= 1
+                        ? RollPostHazardAttachmentItem(completedWaves)
+                        : ItemId.Ammo_762;
+                    int replacementCount = completedWaves >= 1 ? 1 : UnityEngine.Random.Range(15, 31);
+                    _lootItems[i] = new ContainerLootEntry
+                    {
+                        EntryGuid = _lootItems[i].EntryGuid,
+                        Id = replacementId,
+                        Count = replacementCount
+                    };
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                SyncLootStateAuthoritative();
+            }
         }
 
         /// <summary>
@@ -540,12 +832,12 @@ namespace Scorched.Inventory
             }
 
             _localLootRolled = true;
+            SyncLootStateAuthoritative();
             if (IsSpawned && IsServer)
             {
                 NetworkIsOpened.Value = false;
                 NetworkLootRolled.Value = true;
             }
-            SyncLootStateAuthoritative();
 
             if (_lootItems.Count == 0)
             {
@@ -564,13 +856,19 @@ namespace Scorched.Inventory
         public bool TryRefillIfLootedAuthoritative()
         {
             if (IsSpawned && !IsServer) return false;
-            if (!HasLanded || !HasBeenLooted) return false;
+            if (!IsMatchLootEnabled || !HasLanded || !HasBeenLooted) return false;
 
             _hasItemsTaken = false;
             _localOpened = false;
+            _localOnCooldown = false;
+            _localCooldownRemaining = 0f;
+            _nextRestockTime = -1f;
+            _lastBroadcastCooldownCeil = -1;
             if (IsSpawned && IsServer)
             {
                 NetworkIsOpened.Value = false;
+                IsOnCooldown.Value = false;
+                CooldownSecondsRemaining.Value = 0f;
             }
 
             RollNewLootAuthoritative();
@@ -578,11 +876,23 @@ namespace Scorched.Inventory
             return true;
         }
 
-        private void RollNewLootAuthoritative()
+        /// <summary>
+        /// Immediately starts or advances the per-container 30s cooldown for automated testing.
+        /// </summary>
+        public void ForceFinishCooldownForTestAuthoritative()
+        {
+            if (IsSpawned && !IsServer) return;
+            if (!IsEligibleForCooldownRestock || !HasBeenLooted) return;
+            _nextRestockTime = Time.time;
+            _localCooldownRemaining = 0f;
+            TryRefillIfLootedAuthoritative();
+        }
+
+        private void RollNewLootAuthoritative(PlayerInventoryController openingPlayer = null)
         {
             _rollGeneration++;
             _lootItems.Clear();
-            List<(ItemId id, int count)> rolled = RollLootTable(_containerType);
+            List<(ItemId id, int count)> rolled = RollLootTable(_containerType, _districtType, openingPlayer);
             for (int i = 0; i < rolled.Count; i++)
             {
                 _lootItems.Add(new ContainerLootEntry
@@ -594,30 +904,44 @@ namespace Scorched.Inventory
             }
 
             _localLootRolled = true;
+            SyncLootStateAuthoritative();
             if (IsSpawned && IsServer)
             {
                 NetworkLootRolled.Value = true;
             }
-            SyncLootStateAuthoritative();
         }
 
         private void MarkContainerEmptyAuthoritative()
         {
             _localOpened = true;
+            if (IsEligibleForCooldownRestock)
+            {
+                _localOnCooldown = true;
+                _localCooldownRemaining = CONTAINER_COOLDOWN_SECONDS;
+                _nextRestockTime = Time.time + CONTAINER_COOLDOWN_SECONDS;
+                _lastBroadcastCooldownCeil = Mathf.CeilToInt(CONTAINER_COOLDOWN_SECONDS);
+            }
             if (IsSpawned && IsServer)
             {
                 NetworkIsOpened.Value = true;
+                if (IsEligibleForCooldownRestock)
+                {
+                    IsOnCooldown.Value = true;
+                    CooldownSecondsRemaining.Value = CONTAINER_COOLDOWN_SECONDS;
+                }
             }
             ApplyVisualState();
         }
 
         private void SyncLootStateAuthoritative()
         {
+            _isGeneratingOrSyncingLoot = false;
             if (IsSpawned && IsServer)
             {
                 string packed = SerializeLootState(_lootItems);
                 if (packed.Length > 4000) packed = packed.Substring(0, 4000);
                 NetworkLootState.Value = new FixedString4096Bytes(packed);
+                ReceiveContainerLootClientRpc(packed, _localLootRolled, _hasItemsTaken, _localOpened);
             }
             OnLootChanged?.Invoke();
         }
@@ -662,81 +986,240 @@ namespace Scorched.Inventory
             }
         }
 
-        private static List<(ItemId id, int count)> RollLootTable(LootContainerType type)
+        private static List<(ItemId id, int count)> RollLootTable(
+            LootContainerType type,
+            LootDistrictType district,
+            PlayerInventoryController openingPlayer)
         {
             var results = new List<(ItemId, int)>(6);
+            bool hasCraftedAK = openingPlayer != null && openingPlayer.HasCraftedAK47;
+            int completedWaves = HeatwaveHazardManager.Instance != null
+                ? HeatwaveHazardManager.Instance.CompletedHazardWaveCount
+                : 0;
 
-            if (type == LootContainerType.DropSupplyBox)
+            if (type == LootContainerType.DropSupplyBox || district == LootDistrictType.SupplyDrop)
             {
-                // Guaranteed 2-3 Good/Great consumables
+                // High-value mixed survival supplies (phase-locked grade) + Gun Part OR post-craft Ammo/Attachments
                 int consumableCount = UnityEngine.Random.Range(2, 4);
                 for (int i = 0; i < consumableCount; i++)
                 {
-                    bool great = UnityEngine.Random.value < 0.35f;
-                    results.Add((PickRandomConsumable(great ? ItemGrade.Great : ItemGrade.Good), 1));
+                    ItemGrade grade = ContainerSpawnManager.RollCurrentPhaseGrade();
+                    results.Add((PickRandomConsumable(grade), 1));
                 }
 
-                // 75% chance for an AK-47 Gun Part
-                if (UnityEngine.Random.value < 0.75f)
+                if (hasCraftedAK)
                 {
-                    results.Add((PickRandomAK47Part(), 1));
-                }
-
-                // 15-30 rounds of 7.62 Ammo
-                results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(15, 31)));
-                return results;
-            }
-
-            // Inside_Chest & outside_Chest:
-            // 50% chance for a Poor consumable (rare 15% Good grade), 30% chance for an AK-47 Part & 5-20 rounds of Ammo
-            if (UnityEngine.Random.value < 0.50f)
-            {
-                bool rareGood = UnityEngine.Random.value < 0.15f;
-                results.Add((PickRandomConsumable(rareGood ? ItemGrade.Good : ItemGrade.Poor), 1));
-            }
-
-            if (UnityEngine.Random.value < 0.30f)
-            {
-                results.Add((PickRandomAK47Part(), 1));
-                results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(5, 21)));
-            }
-
-            // Prevent completely empty chests: small salvage roll if neither primary bucket triggered
-            if (results.Count == 0)
-            {
-                if (UnityEngine.Random.value < 0.55f)
-                {
-                    results.Add((PickRandomConsumable(ItemGrade.Poor), 1));
+                    // Never drop Gun Parts after AK-47 is crafted.
+                    if (completedWaves >= 1)
+                    {
+                        results.Add((RollPostHazardAttachmentItem(completedWaves), 1));
+                        results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(15, 31)));
+                    }
+                    else
+                    {
+                        results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(20, 36)));
+                        results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(15, 31)));
+                    }
                 }
                 else
                 {
-                    results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(5, 11)));
+                    results.Add((PickSmartAK47Part(openingPlayer), 1));
+                    if (completedWaves >= 1)
+                    {
+                        results.Add((RollPostHazardAttachmentItem(completedWaves), 1));
+                    }
+                    results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(15, 31)));
+                }
+                return results;
+            }
+
+            // THE WHEEL OF FORTUNE modifier: District loot categories are scrambled across the map
+            if (Scorched.Survival.ScorchedMatchModifierManager.IsModifierActive(Scorched.Survival.MatchModifierId.TheWheelOfFortune))
+            {
+                district = Scorched.Survival.ScorchedMatchModifierManager.GetScrambledDistrict(district);
+            }
+
+            switch (district)
+            {
+                case LootDistrictType.Administrative:
+                {
+                    bool isPve = MonsoonDelugeController.IsPveNoFloodActive ||
+                        (Scorched.Networking.ScorchedMatchSettings.Instance != null &&
+                         Scorched.Networking.ScorchedMatchSettings.Instance.SelectedGameMode == Scorched.Combat.GameMode.PvE) ||
+                        string.Equals(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name,
+                                      Scorched.Networking.ScorchedMatchSettings.PveCombatSceneName,
+                                      StringComparison.OrdinalIgnoreCase);
+                    if (hasCraftedAK)
+                    {
+                        // Never drop Gun Parts after AK-47 is crafted.
+                        if (isPve || completedWaves >= 1)
+                        {
+                            results.Add((RollPostHazardAttachmentItem(Mathf.Max(1, completedWaves)), 1));
+                            results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(14, 28)));
+                        }
+                        else
+                        {
+                            results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(18, 32)));
+                            results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(12, 26)));
+                        }
+                    }
+                    else
+                    {
+                        // Gun Parts + Ammo (+ Attachments; PVE Weaponry Hangar rolls attachments right from Wave 0 as well)
+                        results.Add((PickSmartAK47Part(openingPlayer), 1));
+                        if (completedWaves >= 1 || (isPve && UnityEngine.Random.value < 0.65f))
+                        {
+                            results.Add((RollPostHazardAttachmentItem(Mathf.Max(1, completedWaves)), 1));
+                        }
+                        results.Add((ItemId.Ammo_762, UnityEngine.Random.Range(12, 26)));
+                    }
+                    break;
+                }
+                case LootDistrictType.WaterManufacturing:
+                {
+                    // Water ONLY (1 to 2x phase-locked grade)
+                    int count = UnityEngine.Random.Range(1, 3);
+                    for (int i = 0; i < count; i++)
+                    {
+                        ItemGrade grade = ContainerSpawnManager.RollCurrentPhaseGrade();
+                        results.Add((GetWaterByGrade(grade), 1));
+                    }
+                    break;
+                }
+                case LootDistrictType.FoodManufacturing:
+                {
+                    // Food ONLY (1 to 2x phase-locked grade)
+                    int count = UnityEngine.Random.Range(1, 3);
+                    for (int i = 0; i < count; i++)
+                    {
+                        ItemGrade grade = ContainerSpawnManager.RollCurrentPhaseGrade();
+                        results.Add((GetFoodByGrade(grade), 1));
+                    }
+                    break;
+                }
+                case LootDistrictType.Storage:
+                default:
+                {
+                    // Bandages ONLY (1 to 2x phase-locked grade)
+                    int count = UnityEngine.Random.Range(1, 3);
+                    for (int i = 0; i < count; i++)
+                    {
+                        ItemGrade grade = ContainerSpawnManager.RollCurrentPhaseGrade();
+                        results.Add((GetBandageByGrade(grade), 1));
+                    }
+                    break;
                 }
             }
 
             return results;
         }
 
+        /// <summary>
+        /// Rolls attachment tier scaled by CompletedHazardWaves:
+        /// Wave 1: 75% Poor, 25% Good, 0% Great
+        /// Wave 2: 35% Poor, 50% Good, 15% Great
+        /// Wave 3+: 10% Poor, 40% Good, 50% Great
+        /// </summary>
+        public static ItemGrade RollPostHazardAttachmentTier(int completedWaves)
+        {
+            float roll = UnityEngine.Random.value;
+            ItemGrade tier;
+            if (completedWaves <= 1)
+            {
+                tier = roll < 0.75f ? ItemGrade.Poor : ItemGrade.Good;
+            }
+            else if (completedWaves == 2)
+            {
+                if (roll < 0.35f) tier = ItemGrade.Poor;
+                else tier = roll < 0.85f ? ItemGrade.Good : ItemGrade.Great;
+            }
+            else
+            {
+                if (roll < 0.10f) tier = ItemGrade.Poor;
+                else tier = roll < 0.50f ? ItemGrade.Good : ItemGrade.Great;
+            }
+
+            // THE HERMIT modifier: Tier III (Great) loots are disabled
+            if (tier == ItemGrade.Great &&
+                Scorched.Survival.ScorchedMatchModifierManager.IsModifierActive(Scorched.Survival.MatchModifierId.TheHermit))
+            {
+                return ItemGrade.Good;
+            }
+
+            return tier;
+        }
+
+        public static ItemId RollPostHazardAttachmentItem(int completedWaves)
+        {
+            ItemGrade tier = RollPostHazardAttachmentTier(completedWaves);
+            ItemCategory slot = UnityEngine.Random.Range(0, 3) switch
+            {
+                0 => ItemCategory.Scope,
+                1 => ItemCategory.Stabilizer,
+                _ => ItemCategory.Magazine
+            };
+            return ScorchedItemCatalog.GetAttachmentItemId(slot, tier);
+        }
+
+        private static ItemId GetWaterByGrade(ItemGrade grade) => grade switch
+        {
+            ItemGrade.Great => ItemId.Water_Great,
+            ItemGrade.Good => ItemId.Water_Good,
+            _ => ItemId.Water_Poor
+        };
+
+        private static ItemId GetFoodByGrade(ItemGrade grade) => grade switch
+        {
+            ItemGrade.Great => ItemId.Food_Great,
+            ItemGrade.Good => ItemId.Food_Good,
+            _ => ItemId.Food_Poor
+        };
+
+        private static ItemId GetBandageByGrade(ItemGrade grade) => grade switch
+        {
+            ItemGrade.Great => ItemId.Bandage_Great,
+            ItemGrade.Good => ItemId.Bandage_Good,
+            _ => ItemId.Bandage_Poor
+        };
+
         private static ItemId PickRandomConsumable(ItemGrade grade)
         {
-            int cat = UnityEngine.Random.Range(0, 3);
-            return cat switch
+            return UnityEngine.Random.Range(0, 3) switch
             {
-                0 => grade == ItemGrade.Great ? ItemId.Water_Great : (grade == ItemGrade.Good ? ItemId.Water_Good : ItemId.Water_Poor),
-                1 => grade == ItemGrade.Great ? ItemId.Bandage_Great : (grade == ItemGrade.Good ? ItemId.Bandage_Good : ItemId.Bandage_Poor),
-                _ => grade == ItemGrade.Great ? ItemId.Food_Great : (grade == ItemGrade.Good ? ItemId.Food_Good : ItemId.Food_Poor)
+                0 => GetWaterByGrade(grade),
+                1 => GetBandageByGrade(grade),
+                _ => GetFoodByGrade(grade)
             };
         }
 
-        private static ItemId PickRandomAK47Part()
+        private static readonly ItemId[] AllAK47Parts = new[]
         {
-            return UnityEngine.Random.Range(0, 4) switch
+            ItemId.AK47_Receiver,
+            ItemId.AK47_Barrel,
+            ItemId.AK47_Stock,
+            ItemId.AK47_Bolt
+        };
+
+        private static ItemId PickSmartAK47Part(PlayerInventoryController openingPlayer)
+        {
+            if (openingPlayer != null && openingPlayer.Grid != null)
             {
-                0 => ItemId.AK47_Receiver,
-                1 => ItemId.AK47_Barrel,
-                2 => ItemId.AK47_Stock,
-                _ => ItemId.AK47_Bolt
-            };
+                var missing = new List<ItemId>(4);
+                for (int i = 0; i < AllAK47Parts.Length; i++)
+                {
+                    if (openingPlayer.Grid.CountTotalAmount(AllAK47Parts[i]) <= 0)
+                    {
+                        missing.Add(AllAK47Parts[i]);
+                    }
+                }
+
+                if (missing.Count > 0)
+                {
+                    return missing[UnityEngine.Random.Range(0, missing.Count)];
+                }
+            }
+
+            return AllAK47Parts[UnityEngine.Random.Range(0, AllAK47Parts.Length)];
         }
 
         private void SpawnOverflowPickup(ItemId id, int count, int index)
@@ -802,9 +1285,12 @@ namespace Scorched.Inventory
 
             // 4. Dissolve container mesh into ash over 2 seconds
             Shader ashShader = Shader.Find("Scorched/VFX/AshDisintegration");
-            Texture2D noiseTex = null;
+            Texture2D noiseTex = Resources.Load<Texture2D>("VFX/T_VFX_AshDissolveNoise");
 #if UNITY_EDITOR
-            noiseTex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Textures/VFX/T_VFX_AshDissolveNoise.png");
+            if (noiseTex == null)
+            {
+                noiseTex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Textures/VFX/T_VFX_AshDissolveNoise.png");
+            }
 #endif
             var renderers = GetComponentsInChildren<Renderer>(true);
             MaterialPropertyBlock propBlock = new MaterialPropertyBlock();
@@ -819,9 +1305,19 @@ namespace Scorched.Inventory
                     {
                         if (mats[m] != null)
                         {
-                            Texture baseTex = mats[m].mainTexture;
+                            Texture baseTex = mats[m].HasProperty("_BaseMap")
+                                ? mats[m].GetTexture("_BaseMap")
+                                : (mats[m].HasProperty("_MainTex") ? mats[m].GetTexture("_MainTex") : null);
+                            Color baseCol = mats[m].HasProperty("_BaseColor")
+                                ? mats[m].GetColor("_BaseColor")
+                                : (mats[m].HasProperty("_Color") ? mats[m].GetColor("_Color") : Color.white);
                             mats[m].shader = ashShader;
-                            if (baseTex != null) mats[m].mainTexture = baseTex;
+                            if (baseTex != null)
+                            {
+                                if (mats[m].HasProperty("_BaseMap")) mats[m].SetTexture("_BaseMap", baseTex);
+                                else if (mats[m].HasProperty("_MainTex")) mats[m].SetTexture("_MainTex", baseTex);
+                            }
+                            if (mats[m].HasProperty("_BaseColor")) mats[m].SetColor("_BaseColor", baseCol);
                             if (noiseTex != null) mats[m].SetTexture("_DissolveNoise", noiseTex);
                             mats[m].SetColor("_EmberColor", new Color(4.0f, 1.4f, 0.2f, 1.0f));
                             mats[m].SetFloat("_EmberWidth", 0.08f);
@@ -901,10 +1397,9 @@ namespace Scorched.Inventory
             var rend = burstGo.GetComponent<ParticleSystemRenderer>();
             if (rend != null)
             {
-#if UNITY_EDITOR
-                var smokeMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/VFX/M_SupplyDropSmoke.mat");
-                if (smokeMat != null) rend.sharedMaterial = smokeMat;
-#endif
+                LoadSupplyVfxMaterials();
+                rend.renderMode = ParticleSystemRenderMode.Billboard;
+                if (s_supplySmokeMat != null) rend.sharedMaterial = s_supplySmokeMat;
             }
 
             ps.Play();
@@ -929,6 +1424,47 @@ namespace Scorched.Inventory
                 if (s_supplyEmbersMat == null) s_supplyEmbersMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/VFX/M_SupplyDropEmbers.mat");
                 if (s_supplyBeaconMat == null) s_supplyBeaconMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/VFX/M_SupplyBeacon.mat");
 #endif
+                Shader emberShader = Shader.Find("Scorched/VFX/CustomEmberParticle");
+                if (emberShader != null)
+                {
+                    if (s_supplyEmbersMat == null)
+                    {
+                        s_supplyEmbersMat = new Material(emberShader);
+                        s_supplyEmbersMat.SetColor("_Color", new Color(1.0f, 0.56f, 0.16f, 1.0f));
+                        s_supplyEmbersMat.SetFloat("_CoreIntensity", 3.2f);
+                        s_supplyEmbersMat.SetFloat("_FalloffPower", 2.8f);
+                        s_supplyEmbersMat.SetFloat("_FlareStrength", 0.25f);
+                    }
+                    else if (s_supplyEmbersMat.shader == null || s_supplyEmbersMat.shader.name != emberShader.name)
+                    {
+                        s_supplyEmbersMat.shader = emberShader;
+                        s_supplyEmbersMat.SetColor("_Color", new Color(1.0f, 0.56f, 0.16f, 1.0f));
+                        s_supplyEmbersMat.SetFloat("_CoreIntensity", 3.2f);
+                        s_supplyEmbersMat.SetFloat("_FalloffPower", 2.8f);
+                        s_supplyEmbersMat.SetFloat("_FlareStrength", 0.25f);
+                    }
+                }
+
+                Shader smokeShader = Shader.Find("Scorched/VFX/CustomSmokeParticle");
+                if (smokeShader != null)
+                {
+                    if (s_supplySmokeMat == null)
+                    {
+                        s_supplySmokeMat = new Material(smokeShader);
+                        s_supplySmokeMat.SetColor("_Color", new Color(1.0f, 1.0f, 1.0f, 0.85f));
+                        s_supplySmokeMat.SetFloat("_Softness", 1.65f);
+                        s_supplySmokeMat.SetFloat("_NoiseScale", 3.6f);
+                        s_supplySmokeMat.SetFloat("_NoiseStrength", 0.42f);
+                    }
+                    else if (s_supplySmokeMat.shader == null || s_supplySmokeMat.shader.name != smokeShader.name)
+                    {
+                        s_supplySmokeMat.shader = smokeShader;
+                        s_supplySmokeMat.SetColor("_Color", new Color(1.0f, 1.0f, 1.0f, 0.85f));
+                        s_supplySmokeMat.SetFloat("_Softness", 1.65f);
+                        s_supplySmokeMat.SetFloat("_NoiseScale", 3.6f);
+                        s_supplySmokeMat.SetFloat("_NoiseStrength", 0.42f);
+                    }
+                }
             }
         }
 
@@ -1001,33 +1537,46 @@ namespace Scorched.Inventory
                 var psEmbers = embersGo.AddComponent<ParticleSystem>();
                 var eMain = psEmbers.main;
                 eMain.loop = true;
-                eMain.startLifetime = new ParticleSystem.MinMaxCurve(1.5f, 2.8f);
-                eMain.startSpeed = new ParticleSystem.MinMaxCurve(2.8f, 5.5f);
-                eMain.startSize = new ParticleSystem.MinMaxCurve(0.14f, 0.32f);
-                eMain.maxParticles = 50;
+                eMain.startLifetime = new ParticleSystem.MinMaxCurve(1.6f, 2.9f);
+                eMain.startSpeed = new ParticleSystem.MinMaxCurve(2.2f, 4.8f);
+                eMain.startSize = new ParticleSystem.MinMaxCurve(0.06f, 0.16f);
+                eMain.gravityModifier = -0.08f;
+                eMain.maxParticles = 64;
                 eMain.simulationSpace = ParticleSystemSimulationSpace.World;
 
                 var eEmission = psEmbers.emission;
-                eEmission.rateOverTime = 22f;
+                eEmission.rateOverTime = 24f;
 
                 var eShape = psEmbers.shape;
                 eShape.shapeType = ParticleSystemShapeType.Cone;
-                eShape.angle = 16f;
-                eShape.radius = 0.20f;
+                eShape.angle = 18f;
+                eShape.radius = 0.25f;
+
+                var eNoise = psEmbers.noise;
+                eNoise.enabled = true;
+                eNoise.strength = 0.85f;
+                eNoise.frequency = 1.4f;
+                eNoise.scrollSpeed = 0.65f;
+                eNoise.quality = ParticleSystemNoiseQuality.Medium;
+
+                var eSizeLife = psEmbers.sizeOverLifetime;
+                eSizeLife.enabled = true;
+                eSizeLife.size = new ParticleSystem.MinMaxCurve(1.0f, AnimationCurve.EaseInOut(0f, 1.0f, 1f, 0.0f));
 
                 var eColLife = psEmbers.colorOverLifetime;
                 eColLife.enabled = true;
                 var eGrad = new Gradient();
                 eGrad.SetKeys(
                     new[] { new GradientColorKey(new Color(1f, 0.9f, 0.5f), 0f), new GradientColorKey(new Color(1f, 0.45f, 0.08f), 0.6f), new GradientColorKey(new Color(0.9f, 0.15f, 0.05f), 1f) },
-                    new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.85f, 0.65f), new GradientAlphaKey(0f, 1f) }
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.12f), new GradientAlphaKey(0.85f, 0.65f), new GradientAlphaKey(0f, 1f) }
                 );
                 eColLife.color = new ParticleSystem.MinMaxGradient(eGrad);
 
                 var eRend = embersGo.GetComponent<ParticleSystemRenderer>();
-                if (eRend != null && s_supplyEmbersMat != null)
+                if (eRend != null)
                 {
-                    eRend.sharedMaterial = s_supplyEmbersMat;
+                    eRend.renderMode = ParticleSystemRenderMode.Billboard;
+                    if (s_supplyEmbersMat != null) eRend.sharedMaterial = s_supplyEmbersMat;
                 }
             }
 

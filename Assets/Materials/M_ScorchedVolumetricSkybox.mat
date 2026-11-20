@@ -14,7 +14,7 @@ Material:
   m_ValidKeywords: []
   m_InvalidKeywords: []
   m_LightmapFlags: 4
-  m_EnableInstancingVariants: 0
+  m_EnableInstancingVariants: 1
   m_DoubleSidedGI: 0
   m_CustomRenderQueue: -1
   stringTagMap: {}
@@ -36,7 +36,7 @@ Material:
     - _CloudDensity: 1.55
     - _CloudDetailScale: 0.000095
     - _CloudScale: 0.000035
-    - _CloudWindPhase: 120
+    - _CloudWindPhase: 1788.8684
     - _CloudWindSpeed: 18
     - _HeatwaveSurge: 0
     - _MieG: 0.78

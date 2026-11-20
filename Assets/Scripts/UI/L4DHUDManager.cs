@@ -137,7 +137,8 @@ namespace Scorched.UI
                 return;
             }
 
-            if (MainMenuUIManager.IsMenuOpen)
+            bool inMainMenuScene = string.Equals(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name, "MainMenu", System.StringComparison.OrdinalIgnoreCase);
+            if (inMainMenuScene || MainMenuUIManager.IsMenuOpen)
             {
                 if (_hudCanvas != null && _hudCanvas.enabled)
                 {
@@ -1009,7 +1010,7 @@ namespace Scorched.UI
         {
             if (_crosshairRoot != null)
             {
-                _crosshairRoot.SetActive(_cachedLifeState == Scorched.Player.PlayerLifeState.Alive);
+                _crosshairRoot.SetActive(_cachedLifeState == Scorched.Player.PlayerLifeState.Alive && !ScorchedScopeOverlayUI.IsScopeActive);
             }
 
             if (_healthBarFill != null && _healthBarImage != null)

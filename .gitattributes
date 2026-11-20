@@ -1,0 +1,4 @@
+Assets/Animations/Zombies/*.fbx filter=lfs diff=lfs merge=lfs -text
+Assets/Models/Zombies/*.fbx filter=lfs diff=lfs merge=lfs -text
+Assets/Animations/Player/Stabbing.fbx filter=lfs diff=lfs merge=lfs -text
+"Assets/Prefabs/Asset Store/Environment/MilitaryAirport/Art/Textures/Foliage/T_ElmTree_BC_OVertex02.tga" filter=lfs diff=lfs merge=lfs -text

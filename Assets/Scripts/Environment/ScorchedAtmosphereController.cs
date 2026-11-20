@@ -76,6 +76,10 @@ namespace Scorched.Environment
 
         private void ApplySkyboxAssignment()
         {
+            if (Application.isPlaying && HeatwaveHazardManager.Instance != null && HeatwaveHazardManager.Instance.IsMonsoonMode)
+            {
+                return;
+            }
             if (_skyboxMaterial != null && RenderSettings.skybox != _skyboxMaterial)
             {
                 RenderSettings.skybox = _skyboxMaterial;
@@ -100,6 +104,24 @@ namespace Scorched.Environment
 
         private void UpdateShaderUniforms(float dt)
         {
+            if (Application.isPlaying && HeatwaveHazardManager.Instance != null && HeatwaveHazardManager.Instance.IsMonsoonMode)
+            {
+                _surgeBlend = 0f;
+                if (_atmosphereMaterial != null)
+                {
+                    _atmosphereMaterial.SetFloat(IdGodRayIntensity, 0f);
+                    _atmosphereMaterial.SetFloat(IdFogDensity, 0f);
+                    _atmosphereMaterial.SetFloat(IdFogMaxOpacity, 0f);
+                    _atmosphereMaterial.SetFloat(IdHeatwaveSurge, 0f);
+                }
+                return;
+            }
+
+            if (Application.isPlaying)
+            {
+                ApplySkyboxAssignment();
+            }
+
             bool heatwaveActive = Application.isPlaying
                                   && HeatwaveHazardManager.Instance != null
                                   && HeatwaveHazardManager.Instance.IsHeatwaveSurgeActive;

@@ -44,7 +44,7 @@ namespace Scorched.EditorTools
             // 2. Update scene Player(s) cleanly and mark scene dirty/saved
             Scene activeScene = SceneManager.GetActiveScene();
             bool updatedScene = false;
-            PlayerMovement[] scenePlayers = UnityEngine.Object.FindObjectsByType<PlayerMovement>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            PlayerMovement[] scenePlayers = UnityEngine.Object.FindObjectsByType<PlayerMovement>(FindObjectsInactive.Include);
             foreach (PlayerMovement pm in scenePlayers)
             {
                 if (pm == null || !pm.gameObject.scene.IsValid()) continue;

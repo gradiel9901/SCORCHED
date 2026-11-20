@@ -100,7 +100,7 @@ namespace Scorched.EditorTools
             RenderSettings.fogColor = fogColor;
             RenderSettings.fogDensity = 0.0045f;
 
-            var hazardMgr = UnityEngine.Object.FindFirstObjectByType<HeatwaveHazardManager>();
+            var hazardMgr = UnityEngine.Object.FindAnyObjectByType<HeatwaveHazardManager>();
             if (hazardMgr != null)
             {
                 var hSo = new SerializedObject(hazardMgr);

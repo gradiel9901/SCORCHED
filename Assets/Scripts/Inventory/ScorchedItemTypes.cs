@@ -10,7 +10,10 @@ namespace Scorched.Inventory
         Food = 2,
         GunPart = 3,
         Ammo = 4,
-        Weapon = 5
+        Weapon = 5,
+        Scope = 6,
+        Stabilizer = 7,
+        Magazine = 8
     }
 
     public enum ItemGrade : byte
@@ -44,7 +47,19 @@ namespace Scorched.Inventory
 
         Ammo_762 = 40,
 
-        Weapon_AK47 = 50
+        Weapon_AK47 = 50,
+
+        Scope_Poor = 60,
+        Scope_Good = 61,
+        Scope_Great = 62,
+
+        Stabilizer_Poor = 70,
+        Stabilizer_Good = 71,
+        Stabilizer_Great = 72,
+
+        Magazine_Poor = 80,
+        Magazine_Good = 81,
+        Magazine_Great = 82
     }
 
     [Serializable]
@@ -66,6 +81,7 @@ namespace Scorched.Inventory
 
         public int SlotCount => Mathf.Max(1, GridWidth) * Mathf.Max(1, GridHeight);
         public bool IsConsumable => Category == ItemCategory.Water || Category == ItemCategory.Bandage || Category == ItemCategory.Food;
+        public bool IsAttachment => Category == ItemCategory.Scope || Category == ItemCategory.Stabilizer || Category == ItemCategory.Magazine;
     }
 
     [Serializable]
@@ -81,7 +97,7 @@ namespace Scorched.Inventory
 
         public InventoryItemInstance(ItemId id, int stackCount = 1, int x = -1, int y = -1)
         {
-            InstanceGuid = Guid.NewGuid().ToString("N");
+            InstanceGuid = Guid.NewGuid().ToString("N").Substring(0, 10);
             Id = id;
             StackCount = Mathf.Max(1, stackCount);
             GridX = x;
@@ -93,7 +109,33 @@ namespace Scorched.Inventory
     {
         public static bool IsBackpackOpen { get; set; }
         public static bool IsContainerOpen { get; set; }
-        public static bool IsInventoryOpen => IsBackpackOpen || IsContainerOpen;
+        public static bool IsExtractionOpen { get; set; }
+        public static bool IsMatchEnded { get; set; }
+        public static bool IsModifierRevealFrozen { get; set; }
+        public static bool IsInventoryOpen => IsBackpackOpen || IsContainerOpen || IsExtractionOpen;
+        public static bool IsGameplayBlocked => IsInventoryOpen || IsMatchEnded || IsModifierRevealFrozen;
         public static int LastUiClosedFrame { get; set; } = -1;
+        public static float UiOpenGraceUntil { get; set; } = -1f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        public static void ResetAll()
+        {
+            IsBackpackOpen = false;
+            IsContainerOpen = false;
+            IsExtractionOpen = false;
+            IsMatchEnded = false;
+            IsModifierRevealFrozen = false;
+            LastUiClosedFrame = -1;
+            UiOpenGraceUntil = -1f;
+        }
+
+        public static void ResetGameplayInventoryGates()
+        {
+            IsBackpackOpen = false;
+            IsContainerOpen = false;
+            IsExtractionOpen = false;
+            LastUiClosedFrame = -1;
+            UiOpenGraceUntil = -1f;
+        }
     }
 }

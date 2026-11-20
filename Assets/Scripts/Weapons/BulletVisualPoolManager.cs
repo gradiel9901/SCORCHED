@@ -172,6 +172,11 @@ namespace Scorched.Weapons
         #region Material Initialization & Fallbacks (Anti-Pink Guarantee)
         private void EnsureMaterials()
         {
+            if (_tracerMaterial == null) _tracerMaterial = Resources.Load<Material>("Materials/M_BulletTracer");
+            if (_impactSparkMaterial == null) _impactSparkMaterial = Resources.Load<Material>("Materials/M_BulletImpactSparks");
+            if (_muzzleFlashMaterial == null) _muzzleFlashMaterial = Resources.Load<Material>("Materials/M_MuzzleFlash");
+            if (_bulletMarkMaterial == null) _bulletMarkMaterial = Resources.Load<Material>("Materials/M_BulletMark");
+
 #if UNITY_EDITOR
             if (_tracerMaterial == null)
             {
@@ -256,11 +261,13 @@ namespace Scorched.Weapons
                 _bulletMarkMaterial.SetColor("_BaseColor", Color.white);
             }
 
-#if UNITY_EDITOR
-            void AssignTextureSafe(Material mat, string path)
+            static void AssignTextureSafe(Material mat, string resourcesPath, string editorPath)
             {
                 if (mat == null) return;
-                var tex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+                Texture2D tex = Resources.Load<Texture2D>(resourcesPath);
+#if UNITY_EDITOR
+                if (tex == null) tex = UnityEditor.AssetDatabase.LoadAssetAtPath<Texture2D>(editorPath);
+#endif
                 if (tex != null)
                 {
                     if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
@@ -268,10 +275,9 @@ namespace Scorched.Weapons
                 }
             }
 
-            AssignTextureSafe(_impactSparkMaterial, "Assets/Textures/T_Spark.png");
-            AssignTextureSafe(_muzzleFlashMaterial, "Assets/Textures/T_MuzzleFlash.png");
-            AssignTextureSafe(_bulletMarkMaterial, "Assets/Textures/T_BulletMark.png");
-#endif
+            AssignTextureSafe(_impactSparkMaterial, "Textures/T_Spark", "Assets/Textures/T_Spark.png");
+            AssignTextureSafe(_muzzleFlashMaterial, "Textures/T_MuzzleFlash", "Assets/Textures/T_MuzzleFlash.png");
+            AssignTextureSafe(_bulletMarkMaterial, "Textures/T_BulletMark", "Assets/Textures/T_BulletMark.png");
         }
 
         private void InitializeSharedQuadMesh()

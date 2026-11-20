@@ -16,9 +16,9 @@ namespace Scorched.Networking
     [RequireComponent(typeof(UnityTransport))]
     public class UnityTransportOptimizer : MonoBehaviour
     {
-        private const string DefaultServerIp = "127.0.0.1";
-        private const ushort DefaultServerPort = 7777;
-        private const string DefaultListenAddress = "0.0.0.0";
+        public const string DefaultServerIp = "127.0.0.1";
+        public const ushort DefaultServerPort = 7777;
+        public const string DefaultListenAddress = "0.0.0.0";
 
         [Header("Connection Target (Default / Fallback)")]
         [Tooltip("Target Server IP address for client connections.")]
@@ -31,24 +31,24 @@ namespace Scorched.Networking
         [SerializeField] private string _listenAddress = DefaultListenAddress;
 
         [Header("Queue & Buffer Optimization (FPS)")]
-        [Tooltip("Maximum send queue capacity in bytes. Scaled to prevent buffer overflow under heavy projectile/state bursts.")]
-        [SerializeField] private int _maxSendQueueSize = 1024 * 1024; // 1 MB
+        [Tooltip("Maximum send queue capacity in bytes. Scaled to prevent buffer overflow under heavy 8-player/RPC bursts.")]
+        [SerializeField] private int _maxSendQueueSize = 1048576; // 1 MB
 
         [Tooltip("Maximum number of packets allowed in internal send/receive queues per tick/frame.")]
         [SerializeField] private int _maxPacketQueueSize = 1024;
 
-        [Tooltip("Maximum payload size in bytes for unreliable datagrams.")]
-        [SerializeField] private int _maxPayloadSize = 6144; // 6 KB
+        [Tooltip("Maximum payload size in bytes for unreliable/fragmented datagrams (64KB for multi-player snapshot stability).")]
+        [SerializeField] private int _maxPayloadSize = 65535;
 
         [Header("Connection Latency & Timeouts")]
         [Tooltip("Maximum connection attempts before declaring connection failure.")]
         [SerializeField] private int _maxConnectAttempts = 10;
 
-        [Tooltip("Interval between connection retry attempts (ms). Kept reliable across scene load hitches.")]
-        [SerializeField] private int _connectTimeoutMS = 1000;
+        [Tooltip("Interval between connection retry attempts (ms). Kept reliable across Wi-Fi/WAN/Relay handshakes.")]
+        [SerializeField] private int _connectTimeoutMS = 5000;
 
         [Tooltip("Inactivity threshold before disconnecting an unresponsive peer (ms).")]
-        [SerializeField] private int _disconnectTimeoutMS = 10000;
+        [SerializeField] private int _disconnectTimeoutMS = 15000;
 
         [Tooltip("Heartbeat frequency to maintain active NAT/UDP hole punching (ms).")]
         [SerializeField] private int _heartbeatTimeoutMS = 500;
@@ -103,34 +103,39 @@ namespace Scorched.Networking
         }
 
         /// <summary>
-        /// Tunes transport buffer thresholds and queues for burst tolerance and instant dispatch.
+        /// Tunes transport buffer thresholds and queues for burst tolerance and multi-player throughput.
+        /// Set configureDirectSocketFlags=false when Relay will immediately bind DTLS relay data afterwards.
         /// </summary>
-        public void ApplyOptimizationParameters()
+        public void ApplyOptimizationParameters(bool configureDirectSocketFlags = true)
         {
+            if (_transport == null)
+            {
+                InitializeTransport();
+            }
             if (_transport == null)
             {
                 return;
             }
 
-            // High-capacity queues to eliminate packet dropping during firefights
-            _transport.MaxSendQueueSize = _maxSendQueueSize;
-            _transport.MaxPacketQueueSize = _maxPacketQueueSize;
-            _transport.MaxPayloadSize = _maxPayloadSize;
+            // High-capacity queues to prevent RPC/State bursts dropping on 3-8 player lobbies
+            _transport.MaxSendQueueSize = Mathf.Max(_maxSendQueueSize, 1048576);
+            _transport.MaxPacketQueueSize = Mathf.Max(_maxPacketQueueSize, 1024);
+            _transport.MaxPayloadSize = Mathf.Max(_maxPayloadSize, 65535);
 
-            // Connection handshake pacing
-            _transport.MaxConnectAttempts = _maxConnectAttempts;
-            _transport.ConnectTimeoutMS = _connectTimeoutMS;
-            _transport.DisconnectTimeoutMS = _disconnectTimeoutMS;
-            _transport.HeartbeatTimeoutMS = _heartbeatTimeoutMS;
+            // Connection handshake pacing (tolerates Wi-Fi/WAN latency)
+            _transport.MaxConnectAttempts = Mathf.Max(_maxConnectAttempts, 10);
+            _transport.ConnectTimeoutMS = Mathf.Max(_connectTimeoutMS, 5000);
+            _transport.DisconnectTimeoutMS = Mathf.Max(_disconnectTimeoutMS, 15000);
+            _transport.HeartbeatTimeoutMS = Mathf.Max(_heartbeatTimeoutMS, 500);
 
-            // Configure socket mode for minimal latency
-            if (_directDatagramDispatch)
+            // Configure socket mode for minimal latency in Direct/LAN UDP sessions
+            if (configureDirectSocketFlags && _directDatagramDispatch)
             {
                 _transport.UseWebSockets = false;
                 _transport.UseEncryption = false;
             }
 
-            Debug.Log($"[TransportOptimizer] Parameters optimized: MaxSendQueue={_maxSendQueueSize / 1024}KB, MaxPacketQueue={_maxPacketQueueSize}, MaxPayload={_maxPayloadSize}B, ConnectTimeout={_connectTimeoutMS}ms.");
+            Debug.Log($"[TransportOptimizer] Parameters optimized: MaxSendQueue={_transport.MaxSendQueueSize / 1024}KB, MaxPacketQueue={_transport.MaxPacketQueueSize}, MaxPayload={_transport.MaxPayloadSize}B, ConnectTimeout={_transport.ConnectTimeoutMS}ms.");
         }
 
         /// <summary>

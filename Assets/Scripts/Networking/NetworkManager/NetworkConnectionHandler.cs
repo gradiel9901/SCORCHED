@@ -277,7 +277,18 @@ namespace Scorched.Networking
                     disconnectReason = "Disconnected from server (Host closed connection or timed out).";
                 }
 
-                Debug.LogWarning($"[ConnectionHandler] Local client disconnected. Reason: {disconnectReason}");
+                bool isNormalShutdown = disconnectReason.IndexOf("TransportShutdown", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    disconnectReason.IndexOf("NetworkConnectionManager was shutdown", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    (_networkManager != null && _networkManager.ShutdownInProgress);
+
+                if (isNormalShutdown)
+                {
+                    Debug.Log($"[ConnectionHandler] Local client disconnected (normal shutdown). Reason: {disconnectReason}");
+                }
+                else
+                {
+                    Debug.LogWarning($"[ConnectionHandler] Local client disconnected. Reason: {disconnectReason}");
+                }
                 _connectedClients.Clear();
                 OnLocalClientDisconnectedWithReason?.Invoke(disconnectReason);
                 return;

@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9a04261b11aea1a438a769c6b194b88e, type: 3}
+  m_Name: MonsoonResourceManifest
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.Survival.MonsoonResourceManifest
+  hyperRealisticFloodMat: {fileID: 2100000, guid: 0fd5a29e8e12e7f4692a67aa9b6bd2d3, type: 2}
+  stormNightSkyboxMat: {fileID: 2100000, guid: 5b8191c7ced8e24488141df642a3b278, type: 2}
+  hypothermiaFrostMat: {fileID: 2100000, guid: 31bd0f66c0abb224090d798316eca4e9, type: 2}
+  floodCollapseMat: {fileID: 2100000, guid: 0b07e6955b48f4249a54dadbbdc76cc3, type: 2}
+  rainStreakTex: {fileID: 2800000, guid: 828dc65c62f1d324a851b3c577adc4bd, type: 3}
+  rainSplashTex: {fileID: 2800000, guid: 7463285fd59f11e4f9f57c510f8816af, type: 3}
+  windMistTex: {fileID: 2800000, guid: 22ec1675270da7846bd42ccda6044b83, type: 3}
+  eventFogSheetTex: {fileID: 2800000, guid: b5a094589e748cf44b1674d2b7fe4d1d, type: 3}
+  lightningBoltTex: {fileID: 2800000, guid: e426b029330763d47b88c6c84a51b902, type: 3}
+  wallFloodWaterloggedTex: {fileID: 2800000, guid: 3179b548f52a9714e9f690552a736c30, type: 3}
+  floodFoamTex: {fileID: 2800000, guid: 5902036284a9d7e4192e8fec0064fec6, type: 3}
+  bowWakeFoamTex: {fileID: 2800000, guid: 65af677c0dc100649822714c7d2678bf, type: 3}
+  rippleRingNormalTex: {fileID: 2800000, guid: 32d7a4cf5778a1344806f2d12f11d398, type: 3}
+  wadingSprayTex: {fileID: 2800000, guid: 7270886035e8e0a478019aab2b528df2, type: 3}
+  collapseFractureNormalTex: {fileID: 2800000, guid: ad5650e868855d24297d2dd60b328648, type: 3}
+  muddyTorrentEruptionTex: {fileID: 2800000, guid: 8920791e4acf4eb47a0378743db4c32d, type: 3}
+  splinteredDebrisAtlasTex: {fileID: 2800000, guid: 5ffb3552afd265848b961afe03da08b4, type: 3}

@@ -210,3 +210,120 @@ MonoBehaviour:
     UpgradesToId: 0
     Icon: {fileID: 21300000, guid: 37a3ead589ef4d84ba159a16bb1ac64e, type: 3}
     WorldPickupPrefab: {fileID: 0}
+  - Id: 60
+    DisplayName: Poor 1x Reflex Sight
+    ShortTag: 1X SCOPE
+    Category: 6
+    Grade: 1
+    GridWidth: 1
+    GridHeight: 1
+    IsStackable: 0
+    MaxStack: 1
+    RestoreAmount: 0
+    UpgradesToId: 61
+    Icon: {fileID: 21300000, guid: f44f6dc9e16b9334db40f7dfb482ea90, type: 3}
+    WorldPickupPrefab: {fileID: 0}
+  - Id: 61
+    DisplayName: Good 2x Prism Optic
+    ShortTag: 2X SCOPE
+    Category: 6
+    Grade: 2
+    GridWidth: 1
+    GridHeight: 1
+    IsStackable: 0
+    MaxStack: 1
+    RestoreAmount: 0
+    UpgradesToId: 62
+    Icon: {fileID: 21300000, guid: 2d4f5f2cf642d3348877792bcd2b6df3, type: 3}
+    WorldPickupPrefab: {fileID: 0}
+  - Id: 62
+    DisplayName: Great 4x Marksman LPVO
+    ShortTag: 4X SCOPE
+    Category: 6
+    Grade: 3
+    GridWidth: 1
+    GridHeight: 1
+    IsStackable: 0
+    MaxStack: 1
+    RestoreAmount: 0
+    UpgradesToId: 0
+    Icon: {fileID: 21300000, guid: 5f45bf6476d1c99418596c28c6683043, type: 3}
+    WorldPickupPrefab: {fileID: 0}
+  - Id: 70
+    DisplayName: Poor Slant Stabilizer (-10%)
+    ShortTag: STAB -10%
+    Category: 7
+    Grade: 1
+    GridWidth: 1
+    GridHeight: 1
+    IsStackable: 0
+    MaxStack: 1
+    RestoreAmount: 0
+    UpgradesToId: 71
+    Icon: {fileID: 21300000, guid: 1eb0b7fcb9bd9f04282bcac652c5afb5, type: 3}
+    WorldPickupPrefab: {fileID: 0}
+  - Id: 71
+    DisplayName: Good Tactical Stabilizer (-20%)
+    ShortTag: STAB -20%
+    Category: 7
+    Grade: 2
+    GridWidth: 1
+    GridHeight: 1
+    IsStackable: 0
+    MaxStack: 1
+    RestoreAmount: 0
+    UpgradesToId: 72
+    Icon: {fileID: 21300000, guid: 65a5f2dbdfe28f24c90f67c751a25ef1, type: 3}
+    WorldPickupPrefab: {fileID: 0}
+  - Id: 72
+    DisplayName: Great Titanium Stabilizer (-50%)
+    ShortTag: STAB -50%
+    Category: 7
+    Grade: 3
+    GridWidth: 1
+    GridHeight: 1
+    IsStackable: 0
+    MaxStack: 1
+    RestoreAmount: 0
+    UpgradesToId: 0
+    Icon: {fileID: 21300000, guid: 86ee76b559039224da3ce3078dd4bcc5, type: 3}
+    WorldPickupPrefab: {fileID: 0}
+  - Id: 80
+    DisplayName: Poor 40-Rd Magazine (+10)
+    ShortTag: MAG +10
+    Category: 8
+    Grade: 1
+    GridWidth: 1
+    GridHeight: 1
+    IsStackable: 0
+    MaxStack: 1
+    RestoreAmount: 0
+    UpgradesToId: 81
+    Icon: {fileID: 21300000, guid: b72d874b37d9ada448791e03ad19cf43, type: 3}
+    WorldPickupPrefab: {fileID: 0}
+  - Id: 81
+    DisplayName: Good 50-Rd Quad Magazine (+20)
+    ShortTag: MAG +20
+    Category: 8
+    Grade: 2
+    GridWidth: 1
+    GridHeight: 1
+    IsStackable: 0
+    MaxStack: 1
+    RestoreAmount: 0
+    UpgradesToId: 82
+    Icon: {fileID: 21300000, guid: c0c6f4d06516ff740a307788cb377cd3, type: 3}
+    WorldPickupPrefab: {fileID: 0}
+  - Id: 82
+    DisplayName: Great 80-Rd Drum Magazine (+50)
+    ShortTag: MAG +50
+    Category: 8
+    Grade: 3
+    GridWidth: 1
+    GridHeight: 1
+    IsStackable: 0
+    MaxStack: 1
+    RestoreAmount: 0
+    UpgradesToId: 0
+    Icon: {fileID: 21300000, guid: 119a97f7ec4701144b1507da21f70b89, type: 3}
+    WorldPickupPrefab: {fileID: 0}

@@ -22,7 +22,7 @@ namespace Scorched.Editor
                 Debug.Log($"[MAP_BOUNDS] Center: {b.center}, Min: {b.min}, Max: {b.max}, Size: {b.size}");
 
                 // Find street / courtyard open spots
-                var shades = Object.FindObjectsByType<Scorched.Survival.ShadeZoneBuilding>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                var shades = Object.FindObjectsByType<Scorched.Survival.ShadeZoneBuilding>(FindObjectsInactive.Exclude);
                 Bounds bldgBounds = new Bounds();
                 bool bInit = false;
                 foreach (var s in shades)
@@ -80,45 +80,6 @@ namespace Scorched.Editor
             if (csm != null)
             {
                 Debug.Log($"[CONTAINER_SPAWN_MANAGER] Found in scene: {csm.gameObject.name}");
-            }
-
-            // Test Prime Town Drop Zones
-            Vector2[] testPoints = new Vector2[]
-            {
-                new Vector2(1.8f, -2.0f),    // Central Crossroads
-                new Vector2(2.2f, 24.0f),    // North Boulevard
-                new Vector2(2.2f, 42.0f),    // North Gate
-                new Vector2(1.8f, -24.0f),   // South Boulevard Mid
-                new Vector2(1.8f, -44.0f),   // South Boulevard Gate
-                new Vector2(-12.0f, -2.0f),  // West Cross Street
-                new Vector2(-22.0f, -8.0f),  // West Courtyard
-                new Vector2(14.0f, -2.0f),   // East Cross Street
-                new Vector2(26.0f, 6.0f),    // East Factory Lane
-                new Vector2(-20.0f, -48.0f), // South-West Approach
-                new Vector2(25.0f, -42.0f),  // South-East Staging Area
-                new Vector2(-12.0f, 28.0f),  // North-West Lane
-                new Vector2(14.0f, 26.0f)    // North-East Lane
-            };
-
-            foreach (var pt in testPoints)
-            {
-                float y = 0f;
-                string hitCol = "None";
-                if (Physics.Raycast(new Vector3(pt.x, 90f, pt.y), Vector3.down, out RaycastHit rHit, 120f, ~0, QueryTriggerInteraction.Ignore))
-                {
-                    y = rHit.point.y;
-                    hitCol = rHit.collider != null ? rHit.collider.name : "null";
-                }
-                bool inShade = false;
-                foreach (var s in Scorched.Survival.ShadeZoneBuilding.AllShades)
-                {
-                    if (s != null && s.ContainsWorldPoint(new Vector3(pt.x, y + 0.5f, pt.y)))
-                    {
-                        inShade = true;
-                        break;
-                    }
-                }
-                Debug.Log($"[TEST_ZONE] ({pt.x}, {pt.y}) -> Ground Y={y:F2}, Hit={hitCol}, InShade={inShade}");
             }
         }
     }

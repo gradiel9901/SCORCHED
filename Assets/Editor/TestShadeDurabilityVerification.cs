@@ -28,7 +28,7 @@ namespace Scorched.Editor
                 sb.AppendLine($"[0b] Opened Scene: '{scene.path}'");
             }
 
-            var rawFound = Object.FindObjectsByType<ShadeZoneBuilding>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var rawFound = Object.FindObjectsByType<ShadeZoneBuilding>(FindObjectsInactive.Include);
             sb.AppendLine($"[0c] Raw FindObjectsByType ShadeZoneBuilding: {rawFound.Length}");
 
             // 1. Check PhysX queriesHitBackfaces

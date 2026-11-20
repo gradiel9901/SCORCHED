@@ -104,6 +104,14 @@ namespace Scorched.Survival
         {
             ResolveReferences();
 
+            if (Application.isPlaying && MonsoonDelugeController.IsMonsoonActive)
+            {
+                _smoothedExposure01 = 0f;
+                _smoothedAmbientHaze = 0f;
+                ResetVisualsToSafeState();
+                return;
+            }
+
             if (Application.isPlaying)
             {
                 _cameraCheckTimer -= Time.deltaTime;
@@ -206,14 +214,18 @@ namespace Scorched.Survival
             if (_playerSearchTimer > 0f) return;
             _playerSearchTimer = 1.0f;
 
-            var thermals = FindObjectsByType<PlayerThermalController>(FindObjectsSortMode.None);
-            for (int i = 0; i < thermals.Length; i++)
+            var players = PlayerHealthController.ActiveInstances;
+            for (int i = 0; i < players.Count; i++)
             {
-                var tc = thermals[i];
-                if (tc != null && tc.gameObject.activeInHierarchy && (!tc.IsSpawned || tc.IsOwner))
+                var hc = players[i];
+                if (hc != null && hc.gameObject.activeInHierarchy && (!hc.IsSpawned || hc.IsOwner))
                 {
-                    _localThermal = tc;
-                    return;
+                    var tc = hc.GetComponent<PlayerThermalController>();
+                    if (tc != null)
+                    {
+                        _localThermal = tc;
+                        return;
+                    }
                 }
             }
         }

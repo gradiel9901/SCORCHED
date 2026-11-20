@@ -1,5 +1,20 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
+--- !u!114 &-6894530733544041673
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a3989ce8b7274e12a85b1794d2fe9d6b, type: 3}
+  m_Name: PureVolumetricFogRendererFeature
+  m_EditorClassIdentifier: BKPureNature.PureVolumetricFog::BKPureNature.PureVolumetricFogRendererFeature
+  m_Active: 1
+  resolution: 2
+  depthTolerance: 0.12
 --- !u!114 &-6381816954517680623
 MonoBehaviour:
   m_ObjectHideFlags: 1
@@ -48,7 +63,9 @@ MonoBehaviour:
   - {fileID: 7833122117494664109}
   - {fileID: 3019410236794415740}
   - {fileID: -6381816954517680623}
-  m_RendererFeatureMap: ad6b866f10d7b46cl
+  - {fileID: 1816703460388973984}
+  - {fileID: -6894530733544041673}
+  m_RendererFeatureMap: ad6b866f10d7b46cad6b866f10d7b46cad6b866f10d7b46ca02db5022c3a3619l
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   m_AssetVersion: 3
@@ -77,6 +94,26 @@ MonoBehaviour:
   m_AccurateGbufferNormals: 0
   m_IntermediateTextureMode: 0
   m_TileOnlyMode: 0
+--- !u!114 &1816703460388973984
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b00045f12942b46c698459096c89274e, type: 3}
+  m_Name: HypothermiaFrost_FullScreenPass
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.FullScreenPassRendererFeature
+  m_Active: 1
+  injectionPoint: 600
+  fetchColorBuffer: 1
+  requirements: 4
+  passMaterial: {fileID: 2100000, guid: 31bd0f66c0abb224090d798316eca4e9, type: 2}
+  passIndex: 0
+  bindDepthStencilAttachment: 0
+  m_Version: 1
 --- !u!114 &3019410236794415740
 MonoBehaviour:
   m_ObjectHideFlags: 1

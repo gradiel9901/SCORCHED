@@ -85,11 +85,12 @@ namespace Scorched.EditorTools
         [MenuItem("SCORCHED/Repair Container Prefab Colliders Only")]
         public static void RepairContainerPrefabCollidersOnly()
         {
-            ConfigureContainerPrefab(InsideChestPath, LootContainerType.InsideChest, recenterLocalPivot: false, addNetworkTransform: false);
-            ConfigureContainerPrefab(OutsideChestPath, LootContainerType.OutsideChest, recenterLocalPivot: false, addNetworkTransform: false);
-            ConfigureContainerPrefab(DropSupplyBoxPath, LootContainerType.DropSupplyBox, recenterLocalPivot: false, addNetworkTransform: true);
+            ConfigureContainerPrefab(InsideChestPath, LootContainerType.InsideChest, recenterLocalPivot: false, addNetworkTransform: false, refitBoxColliders: true);
+            ConfigureContainerPrefab(OutsideChestPath, LootContainerType.OutsideChest, recenterLocalPivot: false, addNetworkTransform: false, refitBoxColliders: true);
+            ConfigureContainerPrefab(DropSupplyBoxPath, LootContainerType.DropSupplyBox, recenterLocalPivot: false, addNetworkTransform: true, refitBoxColliders: true);
+            ConfigureContainerPrefab(DeathBagPath, LootContainerType.DeathBag, recenterLocalPivot: false, addNetworkTransform: false, refitBoxColliders: true);
 
-            // Clean up any stale null-mesh collider overrides on already-placed scene containers without moving them
+            // Clean up any stale null-mesh collider overrides OR oversized BoxCollider overrides on scene containers without moving them
             var sceneChests = Object.FindObjectsByType<LootContainerInteractable>(FindObjectsInactive.Include);
             int cleaned = 0;
             foreach (var chest in sceneChests)
@@ -103,6 +104,32 @@ namespace Scorched.EditorTools
                         cleaned++;
                     }
                 }
+
+                // Revert any per-instance BoxCollider m_Size / m_Center overrides so all instances inherit the glove-tight prefab collider
+                var rootBox = chest.GetComponent<BoxCollider>();
+                if (rootBox != null && PrefabUtility.IsPartOfPrefabInstance(chest.gameObject))
+                {
+                    var so = new SerializedObject(rootBox);
+                    bool reverted = false;
+                    var sizeProp = so.FindProperty("m_Size");
+                    var centerProp = so.FindProperty("m_Center");
+                    if (sizeProp != null && sizeProp.prefabOverride)
+                    {
+                        PrefabUtility.RevertPropertyOverride(sizeProp, InteractionMode.AutomatedAction);
+                        reverted = true;
+                    }
+                    if (centerProp != null && centerProp.prefabOverride)
+                    {
+                        PrefabUtility.RevertPropertyOverride(centerProp, InteractionMode.AutomatedAction);
+                        reverted = true;
+                    }
+                    if (reverted)
+                    {
+                        EditorUtility.SetDirty(rootBox);
+                        cleaned++;
+                    }
+                }
+
                 foreach (var col in chest.GetComponentsInChildren<Collider>(true))
                 {
                     if (col != null && !col.isTrigger && !col.enabled)
@@ -112,6 +139,50 @@ namespace Scorched.EditorTools
                     }
                 }
             }
+
+            // Also inspect Factory_01_02 nearby boxes/containers in scene for diagnostics
+            foreach (var box in Object.FindObjectsByType<BoxCollider>(FindObjectsInactive.Include))
+            {
+                if (box != null && box.name.Contains("CartonBox"))
+                {
+                    Debug.Log($"[ContainerDiagnostics] Scene CartonBox '{box.name}' scale={box.transform.lossyScale}, size={box.size}, boundsSize={box.bounds.size}");
+                }
+            }
+
+            // Verify collider bounds vs rendered mesh bounds across scene containers and close pairs
+            int maxOverhangMm = 0;
+            int closePairCount = 0;
+            for (int i = 0; i < sceneChests.Length; i++)
+            {
+                var c = sceneChests[i];
+                if (c == null) continue;
+                var col = c.GetComponentInChildren<Collider>();
+                var rend = c.GetComponentInChildren<Renderer>();
+                if (col != null && rend != null)
+                {
+                    Vector3 diff = col.bounds.size - rend.bounds.size;
+                    int overhangMm = Mathf.RoundToInt(Mathf.Max(0f, Mathf.Max(diff.x, Mathf.Max(diff.y, diff.z))) * 1000f);
+                    if (overhangMm > maxOverhangMm) maxOverhangMm = overhangMm;
+                }
+
+                for (int j = i + 1; j < sceneChests.Length; j++)
+                {
+                    var o = sceneChests[j];
+                    if (o == null) continue;
+                    float dist = Vector3.Distance(c.transform.position, o.transform.position);
+                    if (dist < 2.6f)
+                    {
+                        closePairCount++;
+                        var colA = c.GetComponentInChildren<Collider>();
+                        var colB = o.GetComponentInChildren<Collider>();
+                        float edgeGap = (colA != null && colB != null)
+                            ? Vector3.Distance(colA.ClosestPoint(o.transform.position), colB.ClosestPoint(c.transform.position))
+                            : -1f;
+                        Debug.Log($"[ContainerDiagnostics] Close pair #{closePairCount}: '{c.name}' <-> '{o.name}' centerDist={dist:F2}m, colliderEdgeGap={edgeGap:F2}m");
+                    }
+                }
+            }
+            Debug.Log($"[ContainerDiagnostics] Verified {sceneChests.Length} containers: maxColliderOverhang={maxOverhangMm}mm, closePairsChecked={closePairCount}.");
 
             var scene = EditorSceneManager.GetActiveScene();
             if (scene.IsValid())
@@ -139,7 +210,7 @@ namespace Scorched.EditorTools
             Debug.Log($"[ContainerPlacementUtility] Placed {insideCount} Inside_Chest boxes (1-3 per building, rotations in {{0, 90, 180}}) while preserving all Outside_Chest placements.");
         }
 
-        private static GameObject ConfigureContainerPrefab(string prefabPath, LootContainerType containerType, bool recenterLocalPivot, bool addNetworkTransform)
+        private static GameObject ConfigureContainerPrefab(string prefabPath, LootContainerType containerType, bool recenterLocalPivot, bool addNetworkTransform, bool refitBoxColliders = false)
         {
             if (!File.Exists(prefabPath))
             {
@@ -154,21 +225,9 @@ namespace Scorched.EditorTools
                 if (recenterLocalPivot)
                 {
                     root.transform.localPosition = Vector3.zero;
-                    Bounds localBounds = new Bounds(Vector3.zero, Vector3.zero);
-                    bool any = false;
-                    var renderers = root.GetComponentsInChildren<Renderer>();
-                    for (int i = 0; i < renderers.Length; i++)
-                    {
-                        Bounds worldB = renderers[i].bounds;
-                        // Convert relative to root transform
-                        Vector3 relMin = root.transform.InverseTransformPoint(worldB.min);
-                        Vector3 relMax = root.transform.InverseTransformPoint(worldB.max);
-                        Bounds rb = new Bounds((relMin + relMax) * 0.5f, Vector3.Max(Vector3.zero, relMax - relMin));
-                        if (!any) { localBounds = rb; any = true; }
-                        else localBounds.Encapsulate(rb);
-                    }
-
-                    if (any && (Mathf.Abs(localBounds.center.x) > 0.25f || Mathf.Abs(localBounds.min.y) > 0.15f || Mathf.Abs(localBounds.center.z) > 0.25f))
+                    Bounds localBounds = CalculateTrueLocalMeshBounds(root);
+                    if (localBounds.size.sqrMagnitude > 0.0001f &&
+                        (Mathf.Abs(localBounds.center.x) > 0.25f || Mathf.Abs(localBounds.min.y) > 0.15f || Mathf.Abs(localBounds.center.z) > 0.25f))
                     {
                         Vector3 shift = new Vector3(-localBounds.center.x, -localBounds.min.y, -localBounds.center.z);
                         foreach (Transform child in root.transform)
@@ -194,32 +253,39 @@ namespace Scorched.EditorTools
                     }
                 }
 
-                // Guarantee an easy-to-raycast solid collider with valid bounds
-                bool hasValidCollider = false;
+                // Guarantee an exact, glove-tight solid collider matching the true mesh dimensions in root-local space
+                bool hasValidChildMeshCollider = false;
                 var existingColliders = root.GetComponentsInChildren<Collider>(true);
                 for (int i = 0; i < existingColliders.Length; i++)
                 {
                     var c = existingColliders[i];
                     if (c == null || c.isTrigger || !c.enabled) continue;
-                    if (c is MeshCollider mc && mc.sharedMesh == null) continue;
-                    hasValidCollider = true;
-                    break;
+                    if (c is MeshCollider mc && mc.sharedMesh != null)
+                    {
+                        hasValidChildMeshCollider = true;
+                        break;
+                    }
                 }
 
-                if (!hasValidCollider)
+                var rootBox = root.GetComponent<BoxCollider>();
+                if (!hasValidChildMeshCollider && (rootBox == null || refitBoxColliders))
                 {
-                    var b = CalculateLocalRendererBounds(root);
-                    var box = root.GetComponent<BoxCollider>();
-                    if (box == null)
+                    Bounds b = CalculateTrueLocalMeshBounds(root);
+                    if (rootBox == null)
                     {
-                        box = root.AddComponent<BoxCollider>();
+                        rootBox = root.AddComponent<BoxCollider>();
                     }
-                    Vector3 clampedSize = Vector3.Max(b.size, new Vector3(0.85f, 0.85f, 0.85f));
-                    Vector3 boxCenter = b.center;
-                    boxCenter.y = Mathf.Max(boxCenter.y, clampedSize.y * 0.5f);
-                    box.center = boxCenter;
-                    box.size = clampedSize;
-                    box.isTrigger = false;
+                    Vector3 tightSize = Vector3.Max(b.size, new Vector3(0.08f, 0.08f, 0.08f));
+                    rootBox.center = b.center;
+                    rootBox.size = tightSize;
+                    rootBox.isTrigger = false;
+                    EditorUtility.SetDirty(rootBox);
+                    Debug.Log($"[ContainerPlacementUtility] Fitted tight BoxCollider on '{root.name}' (scale={root.transform.localScale}): localCenter={b.center}, localSize={tightSize}, worldSize={Vector3.Scale(tightSize, root.transform.localScale)}");
+                }
+                else if (hasValidChildMeshCollider && rootBox != null)
+                {
+                    // Remove redundant root BoxCollider if a valid convex MeshCollider is already present on child LOD0
+                    Object.DestroyImmediate(rootBox, true);
                 }
 
                 if (root.GetComponent<NetworkObject>() == null)
@@ -238,14 +304,76 @@ namespace Scorched.EditorTools
             return AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
         }
 
-        private static Bounds CalculateLocalRendererBounds(GameObject root)
+        /// <summary>
+        /// Computes exact mesh bounds in the root GameObject's LOCAL coordinate space (canceling root localScale)
+        /// using LOD0 / primary MeshFilters so BoxCollider.size matches rendered geometry 1:1 without double-scaling.
+        /// </summary>
+        private static Bounds CalculateTrueLocalMeshBounds(GameObject root)
         {
-            var renderers = root.GetComponentsInChildren<Renderer>();
-            if (renderers.Length == 0) return new Bounds(new Vector3(0f, 0.4f, 0f), Vector3.one * 0.8f);
-            Bounds b = renderers[0].bounds;
-            for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
-            Vector3 c = root.transform.InverseTransformPoint(b.center);
-            return new Bounds(c, b.size);
+            var meshFilters = root.GetComponentsInChildren<MeshFilter>(true);
+            Bounds localBounds = default;
+            bool any = false;
+
+            Matrix4x4 rootWorldToLocal = root.transform.worldToLocalMatrix;
+
+            for (int i = 0; i < meshFilters.Length; i++)
+            {
+                var mf = meshFilters[i];
+                if (mf == null || mf.sharedMesh == null) continue;
+
+                // Prefer LOD0 if LOD meshes exist alongside LOD1/2/3 so bounding box matches full-detail mesh
+                if (mf.name.Contains("_LOD") && !mf.name.EndsWith("_LOD0")) continue;
+
+                EncapsulateMeshBounds(rootWorldToLocal, mf.transform.localToWorldMatrix, mf.sharedMesh.bounds, ref localBounds, ref any);
+            }
+
+            if (!any)
+            {
+                for (int i = 0; i < meshFilters.Length; i++)
+                {
+                    var mf = meshFilters[i];
+                    if (mf == null || mf.sharedMesh == null) continue;
+                    EncapsulateMeshBounds(rootWorldToLocal, mf.transform.localToWorldMatrix, mf.sharedMesh.bounds, ref localBounds, ref any);
+                }
+            }
+
+            if (!any)
+            {
+                return new Bounds(new Vector3(0f, 0.25f, 0f), new Vector3(0.45f, 0.5f, 0.45f));
+            }
+            return localBounds;
+        }
+
+        private static void EncapsulateMeshBounds(
+            Matrix4x4 rootWorldToLocal,
+            Matrix4x4 childLocalToWorld,
+            Bounds meshBounds,
+            ref Bounds targetLocalBounds,
+            ref bool any)
+        {
+            Matrix4x4 toRootLocal = rootWorldToLocal * childLocalToWorld;
+            Vector3 c = meshBounds.center;
+            Vector3 e = meshBounds.extents;
+
+            for (int sx = -1; sx <= 1; sx += 2)
+            {
+                for (int sy = -1; sy <= 1; sy += 2)
+                {
+                    for (int sz = -1; sz <= 1; sz += 2)
+                    {
+                        Vector3 localCorner = toRootLocal.MultiplyPoint3x4(c + new Vector3(e.x * sx, e.y * sy, e.z * sz));
+                        if (!any)
+                        {
+                            targetLocalBounds = new Bounds(localCorner, Vector3.zero);
+                            any = true;
+                        }
+                        else
+                        {
+                            targetLocalBounds.Encapsulate(localCorner);
+                        }
+                    }
+                }
+            }
         }
 
         private static void RegisterNetworkPrefabs(params GameObject[] containerPrefabs)
@@ -812,7 +940,7 @@ namespace Scorched.EditorTools
             }
 
             // Also wire any live Player in scene if present
-            foreach (var pm in Object.FindObjectsByType<Scorched.Player.PlayerMovement>(FindObjectsSortMode.None))
+            foreach (var pm in Object.FindObjectsByType<Scorched.Player.PlayerMovement>())
             {
                 if (pm.gameObject.GetComponent<PlayerInventoryController>() == null)
                     pm.gameObject.AddComponent<PlayerInventoryController>();

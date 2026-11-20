@@ -3,6 +3,7 @@ using System.IO;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using Scorched.Weapons;
+using Scorched.Inventory;
 
 namespace Scorched.Player
 {
@@ -210,16 +211,6 @@ namespace Scorched.Player
                 return;
             }
 
-            if (keyboard.eKey.wasPressedThisFrame && _equippedWeapon == null)
-            {
-                TryPickupNearbyOrSceneWeapon();
-            }
-
-            if (keyboard.gKey.wasPressedThisFrame && _equippedWeapon != null)
-            {
-                DropWeapon();
-            }
-
             if (keyboard.f1Key.wasPressedThisFrame)
             {
                 _showDebugOverlay = !_showDebugOverlay;
@@ -314,7 +305,8 @@ namespace Scorched.Player
         }
 
         /// <summary>
-        /// Finds a weapon named 'rifle' / 'AK47NoSubdiv' in children or the scene.
+        /// Finds a 3rd-person world weapon named 'rifle' / 'AK47NoSubdiv' under the character body,
+        /// strictly skipping FPS_ViewmodelRig so the 1st-person viewmodel rifle is never detached.
         /// </summary>
         public void AutoDetectSceneWeaponIfNull()
         {
@@ -323,14 +315,56 @@ namespace Scorched.Player
                 return;
             }
 
-            var found = FindDeepChild(transform, "rifle") ?? FindDeepChild(transform, "AK47NoSubdiv");
+            Transform found = FindWorldWeaponChildExcludingViewmodel(transform, "rifle")
+                           ?? FindWorldWeaponChildExcludingViewmodel(transform, "AK47NoSubdiv");
             if (found == null)
             {
                 var sceneGo = GameObject.Find("rifle") ?? GameObject.Find("Rifle") ?? GameObject.Find("AK47NoSubdiv");
-                found = sceneGo != null ? sceneGo.transform : null;
+                if (sceneGo != null && !IsInsideViewmodelRig(sceneGo.transform))
+                {
+                    found = sceneGo.transform;
+                }
             }
 
             _equippedWeapon = found;
+        }
+
+        private static bool IsInsideViewmodelRig(Transform t)
+        {
+            while (t != null)
+            {
+                if (string.Equals(t.name, "FPS_ViewmodelRig", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(t.name, "Viewmodel_AK47", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                t = t.parent;
+            }
+            return false;
+        }
+
+        private static Transform FindWorldWeaponChildExcludingViewmodel(Transform parent, string childName)
+        {
+            foreach (Transform child in parent)
+            {
+                if (string.Equals(child.name, "FPS_ViewmodelRig", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (string.Equals(child.name, childName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return child;
+                }
+
+                var result = FindWorldWeaponChildExcludingViewmodel(child, childName);
+                if (result != null)
+                {
+                    return result;
+                }
+            }
+
+            return null;
         }
         #endregion
 
@@ -384,6 +418,18 @@ namespace Scorched.Player
             weapon.localPosition = DefaultRiflePosition;
             weapon.localRotation = Quaternion.Euler(DefaultRifleEuler);
             weapon.localScale = Vector3.one;
+
+            var excludeBlock = new MaterialPropertyBlock();
+            excludeBlock.SetFloat("_ScorchedNoGRD", 1f);
+            var meshRenderers = weapon.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < meshRenderers.Length; i++)
+            {
+                var mr = meshRenderers[i];
+                if (mr == null) continue;
+                mr.allowOcclusionWhenDynamic = false;
+                if (!mr.HasPropertyBlock())
+                    mr.SetPropertyBlock(excludeBlock);
+            }
 
             _muzzlePoint = null;
             GetOrCreateMuzzlePoint();
@@ -512,6 +558,17 @@ namespace Scorched.Player
             }
 
             return proj;
+        }
+        public void RefreshThirdPersonAttachments(ItemGrade scope, ItemGrade stabilizer, ItemGrade magazine)
+        {
+            if (_equippedWeapon == null)
+            {
+                AutoDetectSceneWeaponIfNull();
+            }
+            if (_equippedWeapon != null)
+            {
+                ScorchedAttachmentMountUtility.RefreshAttachments(_equippedWeapon, scope, stabilizer, magazine, false);
+            }
         }
         #endregion
 

@@ -232,9 +232,52 @@ namespace Scorched.Inventory
             if (string.IsNullOrEmpty(instanceGuid)) return null;
             for (int i = 0; i < _items.Count; i++)
             {
-                if (_items[i].InstanceGuid == instanceGuid) return _items[i];
+                if (_items[i] != null && _items[i].InstanceGuid == instanceGuid) return _items[i];
+            }
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var it = _items[i];
+                if (it == null || string.IsNullOrEmpty(it.InstanceGuid)) continue;
+                if (it.InstanceGuid.StartsWith(instanceGuid, StringComparison.Ordinal) ||
+                    instanceGuid.StartsWith(it.InstanceGuid, StringComparison.Ordinal))
+                {
+                    return it;
+                }
             }
             return null;
+        }
+
+        public bool RemoveItemAtSlot(int index)
+        {
+            if (index < 0 || index >= _items.Count) return false;
+            var inst = _items[index];
+            if (inst == null) return false;
+            RemoveInstance(inst);
+            return true;
+        }
+
+        public bool TryRestoreInstance(InventoryItemInstance inst)
+        {
+            if (inst == null || inst.Id == ItemId.None || inst.StackCount <= 0) return false;
+            var existing = FindByGuid(inst.InstanceGuid);
+            if (existing != null)
+            {
+                // Already in grid — prevent any duplicate insertion
+                return true;
+            }
+
+            GetFootprint(inst.Id, out int w, out int h);
+            if (inst.GridX >= 0 && inst.GridY >= 0 && CanPlaceAt(inst.GridX, inst.GridY, w, h))
+            {
+                PlaceInstanceAt(inst, inst.GridX, inst.GridY, w, h);
+                return true;
+            }
+            if (TryFindFreeSpace(w, h, out int fx, out int fy))
+            {
+                PlaceInstanceAt(inst, fx, fy, w, h);
+                return true;
+            }
+            return TryAddItem(inst.Id, inst.StackCount);
         }
 
         public InventoryItemInstance FindFirstOfId(ItemId id)
@@ -348,8 +391,9 @@ namespace Scorched.Inventory
                 if (it == null || it.Id == ItemId.None) continue;
                 if (sb.Length > 0) sb.Append(';');
                 string shortGuid = string.IsNullOrEmpty(it.InstanceGuid)
-                    ? Guid.NewGuid().ToString("N").Substring(0, 8)
+                    ? Guid.NewGuid().ToString("N").Substring(0, 10)
                     : (it.InstanceGuid.Length > 10 ? it.InstanceGuid.Substring(0, 10) : it.InstanceGuid);
+                it.InstanceGuid = shortGuid;
                 sb.Append(shortGuid).Append(':')
                   .Append((int)it.Id).Append(':')
                   .Append(it.StackCount).Append(':')

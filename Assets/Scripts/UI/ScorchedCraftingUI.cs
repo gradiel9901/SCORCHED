@@ -20,7 +20,10 @@ namespace Scorched.UI
         {
             ItemId.Water_Poor, ItemId.Water_Good,
             ItemId.Bandage_Poor, ItemId.Bandage_Good,
-            ItemId.Food_Poor, ItemId.Food_Good
+            ItemId.Food_Poor, ItemId.Food_Good,
+            ItemId.Scope_Poor, ItemId.Scope_Good,
+            ItemId.Stabilizer_Poor, ItemId.Stabilizer_Good,
+            ItemId.Magazine_Poor, ItemId.Magazine_Good
         };
 
         private static readonly ItemId[] AKPartOrder = new[]
@@ -88,22 +91,58 @@ namespace Scorched.UI
             SetVisible(false);
         }
 
+        private Unity.Netcode.NetworkObject _boundLocalPlayer;
+
         public void SetVisible(bool visible)
         {
             _isVisible = visible;
             if (_rootPanel != null) _rootPanel.SetActive(visible);
             if (visible)
             {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                var netObj = Unity.Netcode.NetworkManager.Singleton?.LocalClient?.PlayerObject;
+                if (netObj != null) BindToLocalPlayer(netObj);
+                else if (PlayerInventoryController.LocalInstance != null) BindInventory(PlayerInventoryController.LocalInstance);
                 AutoSelectBestSynthSource();
                 RefreshAll();
             }
         }
 
+        public void BindToLocalPlayer(Unity.Netcode.NetworkObject playerObject)
+        {
+            if (playerObject == null) return;
+            _boundLocalPlayer = playerObject;
+            var inv = playerObject.GetComponent<PlayerInventoryController>();
+            if (inv != null && inv != _boundInventory)
+            {
+                BindInventory(inv);
+                if (_isVisible)
+                {
+                    AutoSelectBestSynthSource();
+                    RefreshAll();
+                }
+            }
+        }
+
         private void Update()
         {
+            if (_boundLocalPlayer == null && Unity.Netcode.NetworkManager.Singleton?.LocalClient?.PlayerObject != null)
+            {
+                BindToLocalPlayer(Unity.Netcode.NetworkManager.Singleton.LocalClient.PlayerObject);
+            }
+
             if (!_isVisible) return;
-            var localInv = PlayerInventoryController.LocalInstance;
-            if (localInv != _boundInventory)
+
+            if (Cursor.lockState != CursorLockMode.None || !Cursor.visible)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+
+            var localInv = PlayerInventoryController.LocalInstance
+                        ?? Unity.Netcode.NetworkManager.Singleton?.LocalClient?.PlayerObject?.GetComponent<PlayerInventoryController>();
+            if (localInv != null && localInv != _boundInventory)
             {
                 BindInventory(localInv);
                 AutoSelectBestSynthSource();
@@ -163,7 +202,7 @@ namespace Scorched.UI
             panelRect.anchorMax = new Vector2(0.5f, 0.5f);
             panelRect.pivot = new Vector2(0.5f, 0.5f);
             panelRect.anchoredPosition = new Vector2(235f, 0f);
-            panelRect.sizeDelta = new Vector2(440f, 560f);
+            panelRect.sizeDelta = new Vector2(440f, 600f);
 
             var bg = _rootPanel.GetComponent<Image>();
             bg.sprite = _frameSprite;
@@ -239,26 +278,26 @@ namespace Scorched.UI
             CreateLabel("SecBHeader", _rootPanel.transform, "SECTION B // GRADE SYNTHESIS (3 -> 1 UPGRADE)", 11, FontStyle.Bold, TextAnchor.MiddleLeft,
                 new Color(0.28f, 0.78f, 0.94f, 1f), new Vector2(22f, -286f), new Vector2(396f, 20f), new Vector2(0f, 1f), new Vector2(0f, 1f));
 
-            // 6 clickable source chips (2 rows of 3)
+            // 12 clickable source chips (4 rows of 3: consumables + scopes + stabilizers + mags)
             for (int i = 0; i < UpgradeableSources.Length; i++)
             {
                 ItemId srcId = UpgradeableSources[i];
                 int col = i % 3;
                 int row = i / 3;
                 float bx = 24f + col * 133f;
-                float by = -312f - row * 40f;
+                float by = -312f - row * 30f;
 
                 var chipDef = catalog != null ? catalog.GetDefinition(srcId) : null;
                 string chipLabel = chipDef != null ? chipDef.ShortTag : srcId.ToString();
 
-                var btn = CreateTopLeftButton($"SrcChip_{srcId}", _rootPanel.transform, $"{chipLabel} (0)", new Vector2(bx, by), new Vector2(126f, 34f),
+                var btn = CreateTopLeftButton($"SrcChip_{srcId}", _rootPanel.transform, $"{chipLabel} (0)", new Vector2(bx, by), new Vector2(126f, 26f),
                     new Color(0.14f, 0.16f, 0.19f, 1f), () => { _selectedSynthSource = srcId; RefreshAll(); });
                 _sourcePickButtons.Add(btn);
                 _sourcePickBgs.Add(btn.GetComponent<Image>());
                 _sourcePickCounts.Add(btn.GetComponentInChildren<Text>());
             }
 
-            // 3 Input Slots + Output Slot row (Y: -400)
+            // 3 Input Slots + Output Slot row (Y: -440)
             for (int i = 0; i < 3; i++)
             {
                 float sx = 24f + i * 76f;
@@ -268,7 +307,7 @@ namespace Scorched.UI
                 r.anchorMin = new Vector2(0f, 1f);
                 r.anchorMax = new Vector2(0f, 1f);
                 r.pivot = new Vector2(0f, 1f);
-                r.anchoredPosition = new Vector2(sx, -402f);
+                r.anchoredPosition = new Vector2(sx, -440f);
                 r.sizeDelta = new Vector2(68f, 68f);
                 _synthInBgs[i] = inGo.GetComponent<Image>();
                 _synthInBgs[i].color = new Color(0.13f, 0.15f, 0.18f, 0.95f);
@@ -286,7 +325,7 @@ namespace Scorched.UI
             }
 
             CreateLabel("Arrow", _rootPanel.transform, ">>", 16, FontStyle.Bold, TextAnchor.MiddleCenter, Color.white,
-                new Vector2(262f, -402f), new Vector2(44f, 68f), new Vector2(0f, 1f), new Vector2(0f, 1f));
+                new Vector2(262f, -440f), new Vector2(44f, 68f), new Vector2(0f, 1f), new Vector2(0f, 1f));
 
             var outGo = new GameObject("SynthOutput", typeof(RectTransform), typeof(Image));
             outGo.transform.SetParent(_rootPanel.transform, false);
@@ -294,7 +333,7 @@ namespace Scorched.UI
             orRect.anchorMin = new Vector2(0f, 1f);
             orRect.anchorMax = new Vector2(0f, 1f);
             orRect.pivot = new Vector2(0f, 1f);
-            orRect.anchoredPosition = new Vector2(320f, -402f);
+            orRect.anchoredPosition = new Vector2(320f, -440f);
             orRect.sizeDelta = new Vector2(88f, 88f);
             _synthOutBg = outGo.GetComponent<Image>();
             _synthOutBg.color = new Color(0.14f, 0.22f, 0.26f, 0.95f);
@@ -313,7 +352,7 @@ namespace Scorched.UI
             _synthOutLabel = CreateLabel("OutTag", outGo.transform, "UPGRADED", 9, FontStyle.Bold, TextAnchor.MiddleCenter,
                 new Color(0.38f, 0.88f, 0.96f, 1f), new Vector2(0f, 2f), new Vector2(84f, 16f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
 
-            _synthesizeButton = CreateButton("SynthesizeBtn", _rootPanel.transform, "SYNTHESIZE / UPGRADE (3 -> 1)", new Vector2(0f, -518f), new Vector2(392f, 40f),
+            _synthesizeButton = CreateButton("SynthesizeBtn", _rootPanel.transform, "SYNTHESIZE / UPGRADE (3 -> 1)", new Vector2(0f, -546f), new Vector2(392f, 40f),
                 new Color(0.14f, 0.48f, 0.62f, 1f), () => _boundInventory?.RequestSynthesizeUpgrade(_selectedSynthSource));
             _synthesizeButtonText = _synthesizeButton.GetComponentInChildren<Text>();
         }
@@ -388,12 +427,15 @@ namespace Scorched.UI
                 _synthInBgs[i].color = filled ? new Color(0.15f, 0.24f, 0.30f, 0.95f) : new Color(0.11f, 0.13f, 0.16f, 0.95f);
             }
 
-            bool readySynth = selectedCount >= 3 && outId != ItemId.None;
+            bool hermitDisabled = Scorched.Survival.ScorchedMatchModifierManager.IsModifierActive(Scorched.Survival.MatchModifierId.TheHermit);
+            bool readySynth = !hermitDisabled && selectedCount >= 3 && outId != ItemId.None;
             _synthOutIcon.sprite = outDef != null ? outDef.Icon : null;
             _synthOutIcon.color = readySynth ? Color.white : new Color(1f, 1f, 1f, 0.35f);
-            _synthOutLabel.text = outDef != null ? outDef.ShortTag : "UPGRADED";
+            _synthOutLabel.text = hermitDisabled ? "DISABLED" : (outDef != null ? outDef.ShortTag : "UPGRADED");
             _synthesizeButton.interactable = readySynth;
-            _synthesizeButtonText.text = readySynth ? $"SYNTHESIZE {(_synthOutLabel.text)}" : $"NEED 3x ({selectedCount}/3)";
+            _synthesizeButtonText.text = hermitDisabled
+                ? "DISABLED (THE HERMIT)"
+                : (readySynth ? $"SYNTHESIZE {(_synthOutLabel.text)}" : $"NEED 3x ({selectedCount}/3)");
         }
 
         private Text CreateLabel(string name, Transform parent, string content, int size, FontStyle style, TextAnchor align, Color col,

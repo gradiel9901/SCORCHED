@@ -123,11 +123,13 @@ namespace Scorched.Survival
                     {
                         if (mats[m] != null)
                         {
-                            Texture baseTex = mats[m].mainTexture;
-                            Color baseCol = mats[m].HasProperty("_BaseColor") ? mats[m].GetColor("_BaseColor") : Color.white;
+                            Texture baseTex = GetMaterialAlbedoTexture(mats[m]);
+                            Color baseCol = mats[m].HasProperty("_BaseColor")
+                                ? mats[m].GetColor("_BaseColor")
+                                : (mats[m].HasProperty("_Color") ? mats[m].GetColor("_Color") : Color.white);
                             mats[m].shader = ashShader;
-                            if (baseTex != null) mats[m].mainTexture = baseTex;
-                            mats[m].SetColor("_BaseColor", baseCol);
+                            SetMaterialAlbedoTexture(mats[m], baseTex);
+                            if (mats[m].HasProperty("_BaseColor")) mats[m].SetColor("_BaseColor", baseCol);
                             if (s_dissolveNoiseTexture != null) mats[m].SetTexture(DissolveNoiseId, s_dissolveNoiseTexture);
                             mats[m].SetFloat(HeightMinId, minY);
                             mats[m].SetFloat(HeightMaxId, maxY);
@@ -185,7 +187,7 @@ namespace Scorched.Survival
 
         private void IncinerateInteriorContainers()
         {
-            var containers = UnityEngine.Object.FindObjectsByType<LootContainerInteractable>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var containers = UnityEngine.Object.FindObjectsByType<LootContainerInteractable>(FindObjectsInactive.Exclude);
             for (int i = 0; i < containers.Length; i++)
             {
                 LootContainerInteractable c = containers[i];
@@ -270,6 +272,7 @@ namespace Scorched.Survival
             embersGo.transform.localRotation = Quaternion.identity;
 
             var psEmbers = embersGo.AddComponent<ParticleSystem>();
+            psEmbers.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var eMain = psEmbers.main;
             eMain.playOnAwake = false;
             eMain.duration = _collapseDuration;
@@ -296,6 +299,21 @@ namespace Scorched.Survival
 
             _ashPlumeVfx.Play();
             psEmbers.Play();
+        }
+
+        private static Texture GetMaterialAlbedoTexture(Material mat)
+        {
+            if (mat == null) return null;
+            if (mat.HasProperty("_BaseMap")) return mat.GetTexture("_BaseMap");
+            if (mat.HasProperty("_MainTex")) return mat.GetTexture("_MainTex");
+            return null;
+        }
+
+        private static void SetMaterialAlbedoTexture(Material mat, Texture tex)
+        {
+            if (mat == null || tex == null) return;
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            else if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
         }
 
         private static void EnsureStaticAssets()

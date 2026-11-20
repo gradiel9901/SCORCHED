@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using Unity.Netcode;
 using Scorched.Weapons;
+using Scorched.Inventory;
 
 namespace Scorched.Player
 {
@@ -106,6 +107,15 @@ namespace Scorched.Player
         [Tooltip("Arms-only mesh for local player to guarantee zero head/neck clipping or stretching.")]
         [SerializeField] private Mesh _fpsArmsMesh;
         [SerializeField] private Mesh _defaultBodyMesh;
+        [SerializeField] private GameObject _viewmodelAk47Prefab;
+        [SerializeField] private Material _viewmodelRifleMaterial;
+        [SerializeField] private GameObject _viewmodelBanditFbx;
+
+        [Header("Intact Skeleton Knife Mode (Pure Animator)")]
+        [SerializeField] private float _knifeIdleShoulderLiftDeg = -30f;
+        [SerializeField] private float _knifeIdleEyeForward = 0.13f;
+        [SerializeField] private float _knifeIdleEyeUp = 0.07f;
+        [SerializeField] private float _knifeIdleFOV = 85f;
 
         // Cached components
         private PlayerMovement _playerMovement;
@@ -115,14 +125,18 @@ namespace Scorched.Player
         private Animator _animator;
         private SkinnedMeshRenderer _banditRenderer;
 
-        // 3rd Person Left arm bones for 2-bone grip IK
+        // 3rd Person arm bones
+        private Transform _armR;
         private Transform _armL;
         private Transform _forearmL;
         private Transform _handL;
+        private float _knifeIdleArmLiftWeight = 1f;
 
         // Option 3 Viewmodel references
         [SerializeField] private GameObject _viewmodelRig;
         [SerializeField] private Transform _viewmodelWeapon;
+        [SerializeField] private Transform _viewmodelKnife;
+        [SerializeField] private Transform _worldKnife;
         [SerializeField] private GameObject _viewmodelArms;
 
         // Viewmodel bone references
@@ -131,7 +145,11 @@ namespace Scorched.Player
         private Transform _vmShoulderL, _vmArmL, _vmForearmL, _vmHandL, _vmTwistL;
         private Transform _vmRGripTarget;
         private Transform _vmLGripTarget;
+        private Transform _vmKnifeGripTarget;
+        private Scorched.Combat.PlayerMeleeController _meleeController;
         private (Transform bone, Quaternion rot)[] _vmFingerPoseCache;
+        private (Transform bone, Quaternion rot)[] _vmKnifeFingerCache;
+        private (Transform bone, Quaternion rot)[] _tpKnifeFingerCache;
 
         // Runtime animation & viewmodel state
         private float _currentCenterWeight = 0f;
@@ -145,11 +163,16 @@ namespace Scorched.Player
         private Vector2 _currentMouseSway;
         private Vector3 _recoilOffset = Vector3.zero;
         private Vector3 _recoilRotOffset = Vector3.zero;
+        private Vector3 _recoilPosVel = Vector3.zero;
+        private Vector3 _recoilRotVel = Vector3.zero;
+        private int _vmRecoilBurstIndex = 0;
         private Vector3 _lastProcOffset = Vector3.zero;
         private Quaternion _lastProcRot = Quaternion.identity;
         private float _currentStrafeRoll = 0f;
         private string _bannerMessage = "";
         private float _bannerTimer = 0f;
+
+        public float CurrentAdsWeight => _currentAdsWeight;
 
         public FPSPerspectiveMode CurrentMode
         {
@@ -179,7 +202,8 @@ namespace Scorched.Player
         {
             get
             {
-                if (_mode == FPSPerspectiveMode.DedicatedViewmodel_ModernWarfare && _viewmodelWeapon != null)
+                bool isRifleDrawn = _weaponController == null || _weaponController.IsWeaponDrawn;
+                if (isRifleDrawn && _mode == FPSPerspectiveMode.DedicatedViewmodel_ModernWarfare && _viewmodelWeapon != null)
                 {
                     Transform vmMuzzle = _viewmodelWeapon.Find("MuzzlePoint");
                     if (vmMuzzle != null) return vmMuzzle;
@@ -272,12 +296,6 @@ namespace Scorched.Player
                 CacheComponents();
             }
             if (_armL == null || _forearmL == null || _handL == null) return;
-
-            // Ensure hand.l is never dislocated from wrist
-            if (_handL.localPosition != new Vector3(0f, 0.2648f, 0f))
-            {
-                _handL.localPosition = new Vector3(0f, 0.2648f, 0f);
-            }
 
             Transform weapon = _weaponHandler != null ? _weaponHandler.EquippedWeapon : null;
             if (weapon == null) return;
@@ -413,9 +431,28 @@ namespace Scorched.Player
         /// </summary>
         public void PostLateUpdateIK()
         {
+            bool isRifleDrawn = _weaponController == null || _weaponController.IsWeaponDrawn;
+            bool isKnifeDrawn = !isRifleDrawn && _meleeController != null && _meleeController.IsKnifeActive;
+
+            if (isKnifeDrawn)
+            {
+                ApplyThirdPersonKnifeFingerCurl();
+            }
+
             if (IsSpawned && !IsOwner) return;
             if (_healthController != null && !_healthController.IsAlive) return;
-            if (_weaponController != null && !_weaponController.IsWeaponEquipped) return;
+
+            if (isKnifeDrawn)
+            {
+                if (_viewmodelRig != null && _viewmodelRig.activeSelf)
+                {
+                    _viewmodelRig.SetActive(false);
+                }
+                ApplyIntactKnifeShoulderIdleLift(Time.deltaTime);
+                return;
+            }
+
+            if (!isRifleDrawn) return;
 
             if (_mode == FPSPerspectiveMode.DedicatedViewmodel_ModernWarfare)
             {
@@ -426,6 +463,29 @@ namespace Scorched.Player
             else if (_mode == FPSPerspectiveMode.CombatReady_UpperBody || _mode == FPSPerspectiveMode.TrueFirstPerson_EyeTuned)
             {
                 SolveLeftHandIK();
+            }
+        }
+
+        private void ApplyIntactKnifeShoulderIdleLift(float dt)
+        {
+            if (_armR == null) _armR = FindDeepChild(transform, "arm_stretch.r");
+            if (_armR == null) return;
+
+            bool isStabbing = _meleeController != null && _meleeController.IsStabbing;
+            float targetWeight = isStabbing ? 0f : 1f;
+            if (dt > 0f)
+            {
+                float speed = isStabbing ? 24f : 8f;
+                _knifeIdleArmLiftWeight = Mathf.MoveTowards(_knifeIdleArmLiftWeight, targetWeight, dt * speed);
+            }
+            else
+            {
+                _knifeIdleArmLiftWeight = targetWeight;
+            }
+
+            if (_knifeIdleArmLiftWeight > 0.001f)
+            {
+                _armR.rotation = Quaternion.AngleAxis(_knifeIdleShoulderLiftDeg * _knifeIdleArmLiftWeight, transform.right) * _armR.rotation;
             }
         }
         #endregion
@@ -448,9 +508,29 @@ namespace Scorched.Player
             _healthController = GetComponent<PlayerHealthController>();
             _weaponHandler = GetComponent<PlayerWeaponHandler>();
             _weaponController = GetComponent<NetworkWeaponController>();
+            _meleeController = GetComponent<Scorched.Combat.PlayerMeleeController>();
             _animator = GetComponent<Animator>() ?? GetComponentInChildren<Animator>();
             _banditRenderer = GetComponentInChildren<SkinnedMeshRenderer>();
 
+            if (_worldKnife == null)
+            {
+                _worldKnife = FindDeepChild(transform, "KnifeGripSocket") ?? FindDeepChild(transform, "CombatKnife_World");
+            }
+
+            Transform handR = FindDeepChild(transform, "hand.r");
+            if (handR != null)
+            {
+                _tpKnifeFingerCache = new (Transform, Quaternion)[RightKnifeFingerGrips.Length];
+                for (int i = 0; i < RightKnifeFingerGrips.Length; i++)
+                {
+                    _tpKnifeFingerCache[i] = (
+                        FindDeepChild(handR, RightKnifeFingerGrips[i].name),
+                        RightKnifeFingerGrips[i].rot
+                    );
+                }
+            }
+
+            _armR = FindDeepChild(transform, "arm_stretch.r");
             _armL = FindDeepChild(transform, "arm_stretch.l");
             _forearmL = FindDeepChild(transform, "forearm_stretch.l");
             _handL = FindDeepChild(transform, "hand.l");
@@ -482,6 +562,7 @@ namespace Scorched.Player
             bool isAlive = _healthController == null || _healthController.IsAlive;
             if (!isAlive)
             {
+                ClearScopeOverlayPresentation();
                 if (_animator != null && _animator.layerCount > 1 && _animator.GetLayerWeight(1) > 0f)
                 {
                     _animator.SetLayerWeight(1, 0f);
@@ -490,13 +571,22 @@ namespace Scorched.Player
                 return;
             }
 
-            bool isArmed = _weaponController == null || _weaponController.IsWeaponDrawn;
+            bool isRifleDrawn = _weaponController == null || _weaponController.IsWeaponDrawn;
+            bool isKnifeDrawn = !isRifleDrawn && _meleeController != null && _meleeController.IsKnifeActive;
+            bool isArmed = isRifleDrawn || isKnifeDrawn;
+
+            if (!isRifleDrawn)
+            {
+                ClearScopeOverlayPresentation();
+            }
+
+            if (!isRifleDrawn && _animator != null && _animator.layerCount > 1 && _animator.GetLayerWeight(1) > 0f)
+            {
+                _animator.SetLayerWeight(1, 0f);
+            }
+
             if (!isArmed)
             {
-                if (_animator != null && _animator.layerCount > 1 && _animator.GetLayerWeight(1) > 0f)
-                {
-                    _animator.SetLayerWeight(1, 0f);
-                }
                 if (_viewmodelRig != null && _viewmodelRig.activeSelf)
                 {
                     _viewmodelRig.SetActive(false);
@@ -505,8 +595,41 @@ namespace Scorched.Player
                 {
                     _weaponHandler.EquippedWeapon.gameObject.SetActive(false);
                 }
+                if (_worldKnife != null && _worldKnife.gameObject.activeSelf)
+                {
+                    _worldKnife.gameObject.SetActive(false);
+                }
                 _currentCenterWeight = 0f;
                 return;
+            }
+
+            if (_mode == FPSPerspectiveMode.DedicatedViewmodel_ModernWarfare)
+            {
+                if (_viewmodelRig != null && _viewmodelRig.activeSelf != isRifleDrawn)
+                {
+                    _viewmodelRig.SetActive(isRifleDrawn);
+                }
+                if (_viewmodelWeapon != null)
+                {
+                    if (_viewmodelWeapon.gameObject.activeSelf != isRifleDrawn)
+                        _viewmodelWeapon.gameObject.SetActive(isRifleDrawn);
+                    if (isRifleDrawn)
+                        EnsureWeaponRenderersReady(_viewmodelWeapon);
+                }
+                if (_viewmodelKnife != null && _viewmodelKnife.gameObject.activeSelf)
+                {
+                    _viewmodelKnife.gameObject.SetActive(false);
+                }
+                if (!isRifleDrawn && _worldKnife != null && _worldKnife.gameObject.activeSelf != isKnifeDrawn)
+                {
+                    _worldKnife.gameObject.SetActive(isKnifeDrawn);
+                }
+                if (!isRifleDrawn && _banditRenderer != null && _banditRenderer.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.On)
+                {
+                    _banditRenderer.enabled = true;
+                    _banditRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                    if (_defaultBodyMesh != null) _banditRenderer.sharedMesh = _defaultBodyMesh;
+                }
             }
 
             // Hotkey to cycle modes during gameplay
@@ -520,9 +643,9 @@ namespace Scorched.Player
                 }
             }
 
-            // ADS strictly requires holding Right Click! Firing (Left Click) does NOT auto-ADS!
+            // ADS strictly requires holding Right Click on a firearm (disabled while Knife is equipped)
             var mouse = Mouse.current;
-            bool isAiming = mouse != null && mouse.rightButton.isPressed;
+            bool isAiming = isRifleDrawn && mouse != null && mouse.rightButton.isPressed;
 
             float targetCenter = isAiming ? 1.0f : 0.0f;
             _currentCenterWeight = Mathf.MoveTowards(_currentCenterWeight, targetCenter, Time.deltaTime * _centerTransitionSpeed);
@@ -596,8 +719,76 @@ namespace Scorched.Player
             }
         }
 
+        private bool _isScopeOverlayActive = false;
+        private static readonly RaycastHit[] s_ScopeRangeHits = new RaycastHit[16];
+
+        private void ClearScopeOverlayPresentation()
+        {
+            if (_isScopeOverlayActive)
+            {
+                _isScopeOverlayActive = false;
+                SetViewmodelScopeHidden(false);
+            }
+            if (Scorched.UI.ScorchedScopeOverlayUI.Instance != null && Scorched.UI.ScorchedScopeOverlayUI.Instance.IsOverlayVisible)
+            {
+                Scorched.UI.ScorchedScopeOverlayUI.Instance.HideScopeOverlay();
+            }
+        }
+
+        private void SetViewmodelScopeHidden(bool hidden)
+        {
+            if (_viewmodelWeapon != null)
+            {
+                var meshRenderers = _viewmodelWeapon.GetComponentsInChildren<MeshRenderer>(true);
+                for (int i = 0; i < meshRenderers.Length; i++)
+                {
+                    if (meshRenderers[i] != null)
+                    {
+                        meshRenderers[i].enabled = !hidden;
+                    }
+                }
+            }
+
+            if (_viewmodelArms != null)
+            {
+                var armRenderers = _viewmodelArms.GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < armRenderers.Length; i++)
+                {
+                    if (armRenderers[i] != null)
+                    {
+                        armRenderers[i].enabled = !hidden;
+                    }
+                }
+            }
+        }
+
+        private float MeasureScopeTargetDistance(Transform camT)
+        {
+            if (camT == null) return -1f;
+            var ray = new Ray(camT.position + camT.forward * 0.25f, camT.forward);
+            int count = Physics.RaycastNonAlloc(ray, s_ScopeRangeHits, 1200f, ~0, QueryTriggerInteraction.Ignore);
+            float nearest = float.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                var col = s_ScopeRangeHits[i].collider;
+                if (col == null) continue;
+                if (col.transform.IsChildOf(transform)) continue;
+                if (s_ScopeRangeHits[i].distance < nearest)
+                {
+                    nearest = s_ScopeRangeHits[i].distance;
+                }
+            }
+            return nearest < float.MaxValue ? nearest : -1f;
+        }
+
+        private void OnDisable()
+        {
+            ClearScopeOverlayPresentation();
+        }
+
         private void ApplyNonAlivePresentation()
         {
+            ClearScopeOverlayPresentation();
             if (_animator != null && _animator.layerCount > 1)
             {
                 _animator.SetLayerWeight(1, 0.0f);
@@ -618,6 +809,10 @@ namespace Scorched.Player
             if (_weaponHandler != null && _weaponHandler.EquippedWeapon != null)
             {
                 _weaponHandler.EquippedWeapon.gameObject.SetActive(false);
+            }
+            if (_worldKnife != null)
+            {
+                _worldKnife.gameObject.SetActive(false);
             }
         }
 
@@ -662,7 +857,8 @@ namespace Scorched.Player
 
         private void ApplyTrueFirstPerson(bool isLocalOwner)
         {
-            bool isArmed = _weaponController == null || _weaponController.IsWeaponDrawn;
+            bool isRifleDrawn = _weaponController == null || _weaponController.IsWeaponDrawn;
+            bool isKnifeDrawn = !isRifleDrawn && _meleeController != null && _meleeController.IsKnifeActive;
             _playerMovement.EyeOffsetForward = _opt1EyeForward;
             _playerMovement.EyeOffsetUp = _opt1EyeUp;
             _playerMovement.EyeOffsetRight = _opt1EyeRight;
@@ -676,7 +872,11 @@ namespace Scorched.Player
 
             if (_weaponHandler != null && _weaponHandler.EquippedWeapon != null)
             {
-                _weaponHandler.EquippedWeapon.gameObject.SetActive(isArmed);
+                _weaponHandler.EquippedWeapon.gameObject.SetActive(isRifleDrawn);
+            }
+            if (_worldKnife != null)
+            {
+                _worldKnife.gameObject.SetActive(isKnifeDrawn);
             }
             if (_banditRenderer != null)
             {
@@ -721,7 +921,8 @@ namespace Scorched.Player
 
         private void ApplyCombatReady(bool isLocalOwner)
         {
-            bool isArmed = _weaponController == null || _weaponController.IsWeaponDrawn;
+            bool isRifleDrawn = _weaponController == null || _weaponController.IsWeaponDrawn;
+            bool isKnifeDrawn = !isRifleDrawn && _meleeController != null && _meleeController.IsKnifeActive;
             _playerMovement.EyeOffsetForward = _opt2EyeForward;
             _playerMovement.EyeOffsetUp = _opt2EyeUp;
             _playerMovement.EyeOffsetRight = _opt2EyeRight;
@@ -730,8 +931,8 @@ namespace Scorched.Player
 
             if (_animator != null && _animator.layerCount > 1)
             {
-                _animator.SetLayerWeight(1, isArmed ? 1.0f : 0.0f);
-                if (isArmed)
+                _animator.SetLayerWeight(1, isRifleDrawn ? 1.0f : 0.0f);
+                if (isRifleDrawn)
                 {
                     _animator.CrossFadeInFixedTime(AnimStateFiringRifle, 0.2f, 1);
                 }
@@ -739,7 +940,11 @@ namespace Scorched.Player
 
             if (_weaponHandler != null && _weaponHandler.EquippedWeapon != null)
             {
-                _weaponHandler.EquippedWeapon.gameObject.SetActive(isArmed);
+                _weaponHandler.EquippedWeapon.gameObject.SetActive(isRifleDrawn);
+            }
+            if (_worldKnife != null)
+            {
+                _worldKnife.gameObject.SetActive(isKnifeDrawn);
             }
             if (_banditRenderer != null)
             {
@@ -777,60 +982,99 @@ namespace Scorched.Player
 
         private void ApplyModernWarfareViewmodel(bool isLocalOwner)
         {
-            bool isArmed = _weaponController == null || _weaponController.IsWeaponDrawn;
-            _playerMovement.EyeOffsetForward = 0.05f;
-            _playerMovement.EyeOffsetUp = 0.02f;
-            _playerMovement.EyeOffsetRight = 0f;
-            _playerMovement.FieldOfViewProperty = _opt2FOV;
-            _playerMovement.NearClipPlane = 0.015f;
+            bool isRifleDrawn = _weaponController == null || _weaponController.IsWeaponDrawn;
+            bool isKnifeDrawn = !isRifleDrawn && _meleeController != null && _meleeController.IsKnifeActive;
 
-            // Keep Upper Body Layer 1 active only while armed so unarmed 3rd-person anims swing naturally
-            if (_animator != null && _animator.layerCount > 1)
+            if (isRifleDrawn)
             {
-                _animator.SetLayerWeight(1, isArmed ? 1.0f : 0.0f);
+                _playerMovement.EyeOffsetForward = 0.05f;
+                _playerMovement.EyeOffsetUp = 0.02f;
+                _playerMovement.EyeOffsetRight = 0f;
+                _playerMovement.FieldOfViewProperty = _opt2FOV;
+                _playerMovement.NearClipPlane = 0.015f;
+            }
+            else
+            {
+                _playerMovement.EyeOffsetForward = _knifeIdleEyeForward;
+                _playerMovement.EyeOffsetUp = _knifeIdleEyeUp;
+                _playerMovement.EyeOffsetRight = 0f;
+                _playerMovement.FieldOfViewProperty = _knifeIdleFOV;
+                _playerMovement.NearClipPlane = 0.04f;
             }
 
-            EnsureViewmodelRig();
+            // Keep Upper Body Layer 1 active for local owner while rifle is drawn; on remote proxies
+            // PlayerMovement drives Layer 1 weight strictly during firing/reloading so legs & torso run naturally.
+            if (_animator != null && _animator.layerCount > 1)
+            {
+                _animator.SetLayerWeight(1, (isLocalOwner && isRifleDrawn) ? 1.0f : 0.0f);
+            }
 
-            if (isLocalOwner)
+            if (isRifleDrawn)
+            {
+                EnsureViewmodelRig();
+            }
+
+            if (isLocalOwner && isRifleDrawn)
             {
                 if (_viewmodelRig != null)
                 {
-                    _viewmodelRig.SetActive(isArmed);
+                    _viewmodelRig.SetActive(true);
+                }
+                if (_viewmodelWeapon != null)
+                {
+                    _viewmodelWeapon.gameObject.SetActive(true);
+                }
+                if (_viewmodelKnife != null)
+                {
+                    _viewmodelKnife.gameObject.SetActive(false);
                 }
 
-                // Hide 3rd-person full body for the local camera (keep shadows)
+                // Hide 3rd-person full body for local camera while rifle viewmodel takes over (keep shadows)
                 if (_banditRenderer != null)
                 {
                     _banditRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
                 }
 
-                // Hide 3rd-person weapon for local player camera so viewmodel takes over
                 if (_weaponHandler != null && _weaponHandler.EquippedWeapon != null)
                 {
                     _weaponHandler.EquippedWeapon.gameObject.SetActive(false);
                 }
-
-                // Immediately sync rest pose so Editor/Inspector preview is exact
-                if (isArmed)
+                if (_worldKnife != null)
                 {
-                    UpdateModernWarfareViewmodel(0f, false);
+                    _worldKnife.gameObject.SetActive(false);
                 }
+
+                UpdateModernWarfareViewmodel(0f, false);
             }
             else
             {
+                // Knife / Unarmed / Remote Player: intact character body + world knife driven 100% by Animator
                 if (_viewmodelRig != null)
                 {
                     _viewmodelRig.SetActive(false);
                 }
+                if (_viewmodelKnife != null)
+                {
+                    _viewmodelKnife.gameObject.SetActive(false);
+                }
                 if (_banditRenderer != null)
                 {
+                    _banditRenderer.enabled = true;
                     _banditRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                     if (_defaultBodyMesh != null) _banditRenderer.sharedMesh = _defaultBodyMesh;
                 }
                 if (_weaponHandler != null && _weaponHandler.EquippedWeapon != null)
                 {
-                    _weaponHandler.EquippedWeapon.gameObject.SetActive(isArmed);
+                    _weaponHandler.EquippedWeapon.gameObject.SetActive(!isLocalOwner && isRifleDrawn);
+                }
+                if (_worldKnife != null)
+                {
+                    _worldKnife.gameObject.SetActive(isKnifeDrawn);
+                }
+                if (isKnifeDrawn)
+                {
+                    ApplyThirdPersonKnifeFingerCurl();
+                    if (isLocalOwner) ApplyIntactKnifeShoulderIdleLift(0f);
                 }
             }
         }
@@ -861,6 +1105,26 @@ namespace Scorched.Player
             ("c_index1.r", new Quaternion(0.47351f, -0.08018f, -0.04256f, -0.87610f)),
             ("c_index2.r", new Quaternion(0.52118f, 0.02291f, -0.06387f, -0.85074f)),
             ("c_index3.r", new Quaternion(0.54391f, 0.01462f, -0.09402f, -0.83373f)),
+            ("c_middle1.r", new Quaternion(0.61530f, -0.06347f, -0.10963f, -0.77805f)),
+            ("c_middle2.r", new Quaternion(0.62361f, 0.00660f, -0.09281f, -0.77618f)),
+            ("c_middle3.r", new Quaternion(0.64934f, 0.05702f, -0.18371f, -0.73577f)),
+            ("c_ring1.r", new Quaternion(0.61351f, -0.00346f, -0.16803f, -0.77160f)),
+            ("c_ring2.r", new Quaternion(0.62100f, 0.01096f, -0.11826f, -0.77476f)),
+            ("c_ring3.r", new Quaternion(0.65783f, 0.00950f, -0.12791f, -0.74217f)),
+            ("c_pinky1.r", new Quaternion(0.60827f, 0.07010f, -0.16621f, -0.77296f)),
+            ("c_pinky2.r", new Quaternion(0.60930f, 0.01464f, -0.17676f, -0.77285f)),
+            ("c_pinky3.r", new Quaternion(0.64181f, -0.00478f, -0.12080f, -0.75728f))
+        };
+
+        // Full closed-palm knife grip (-58 to -72 deg curl on all right-hand fingers + thumb over top)
+        private static readonly (string name, Quaternion rot)[] RightKnifeFingerGrips = new (string, Quaternion)[]
+        {
+            ("c_thumb1.r", new Quaternion(-0.16457f, -0.46503f, 0.50182f, -0.71052f)),
+            ("c_thumb2.r", new Quaternion(0.38637f, 0.05624f, -0.15195f, -0.90769f)),
+            ("c_thumb3.r", new Quaternion(0.45894f, -0.02244f, -0.16049f, -0.87343f)),
+            ("c_index1.r", new Quaternion(0.58500f, -0.04000f, -0.07000f, -0.80700f)),
+            ("c_index2.r", new Quaternion(0.61000f, 0.01500f, -0.08000f, -0.78800f)),
+            ("c_index3.r", new Quaternion(0.63000f, 0.01500f, -0.10000f, -0.77000f)),
             ("c_middle1.r", new Quaternion(0.61530f, -0.06347f, -0.10963f, -0.77805f)),
             ("c_middle2.r", new Quaternion(0.62361f, 0.00660f, -0.09281f, -0.77618f)),
             ("c_middle3.r", new Quaternion(0.64934f, 0.05702f, -0.18371f, -0.73577f)),
@@ -905,23 +1169,82 @@ namespace Scorched.Player
             _viewmodelWeapon.localRotation = Quaternion.Slerp(stanceRot, Quaternion.Euler(_vmAdsEuler), _currentAdsWeight) * procRot;
         }
 
+        private static MaterialPropertyBlock s_ExcludeGrdBlock;
+
+        /// <summary>
+        /// Guarantees weapon MeshRenderers and child meshes stay active, visible, and excluded from
+        /// URP GPU Resident Drawer batching and dynamic occlusion culling when displayed.
+        /// </summary>
+        private void EnsureWeaponRenderersReady(Transform weaponRoot)
+        {
+            if (weaponRoot == null) return;
+            if (weaponRoot.localScale.sqrMagnitude < 0.0001f)
+            {
+                weaponRoot.localScale = Vector3.one;
+            }
+            if (s_ExcludeGrdBlock == null)
+            {
+                s_ExcludeGrdBlock = new MaterialPropertyBlock();
+                s_ExcludeGrdBlock.SetFloat("_ScorchedNoGRD", 1f);
+            }
+
+            int targetLayer = gameObject.layer;
+            bool shouldRender = !_isScopeOverlayActive;
+            var renderers = weaponRoot.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null) continue;
+                if (!r.gameObject.activeSelf)
+                    r.gameObject.SetActive(true);
+                if (r.enabled != shouldRender)
+                    r.enabled = shouldRender;
+                if (r.forceRenderingOff)
+                    r.forceRenderingOff = false;
+                if (r.allowOcclusionWhenDynamic)
+                    r.allowOcclusionWhenDynamic = false;
+                if (!r.HasPropertyBlock())
+                    r.SetPropertyBlock(s_ExcludeGrdBlock);
+                if (r.gameObject.layer != targetLayer)
+                    r.gameObject.layer = targetLayer;
+            }
+        }
+
         private void UpdateModernWarfareViewmodel(float dt, bool isAiming)
         {
             if (_playerMovement == null) return;
-            if (_viewmodelRig == null || _viewmodelWeapon == null || _viewmodelArms == null || _vmSpine03 == null)
+            bool isRifleDrawn = _weaponController == null || _weaponController.IsWeaponDrawn;
+            if (!isRifleDrawn)
+            {
+                ClearScopeOverlayPresentation();
+                return;
+            }
+
+            if (_viewmodelRig == null || _viewmodelArms == null || _vmSpine03 == null || _viewmodelWeapon == null || _viewmodelWeapon.Find("Rifle") == null)
             {
                 EnsureViewmodelRig();
             }
             if (_viewmodelRig == null || _viewmodelWeapon == null) return;
 
+            if (!_viewmodelWeapon.gameObject.activeSelf)
+            {
+                _viewmodelWeapon.gameObject.SetActive(true);
+            }
+            EnsureWeaponRenderersReady(_viewmodelWeapon);
+            if (_viewmodelKnife != null && _viewmodelKnife.gameObject.activeSelf)
+            {
+                _viewmodelKnife.gameObject.SetActive(false);
+            }
+            bool isKnifeDrawn = false;
+
             // 1. Locomotion, Firing, & ADS Stance Blending
-            // Firing (IsAttacking) or ADS (Right Click) immediately suppresses Sprint, Crouch-cant, and Jump-cant
+            // Firing (IsAttacking/IsStabbing) or ADS (Right Click) immediately suppresses Sprint, Crouch-cant, and Jump-cant
             // so the weapon and hands transition into the crisp Firing Pose across every locomotion state.
             var loco = _playerMovement.CurrentLocomotion;
             bool isAirborne = _playerMovement.IsAirborne || !_playerMovement.IsGrounded;
             bool isGrounded = !isAirborne;
             bool isCrouching = _playerMovement.IsCrouching;
-            bool isFiring = _playerMovement.IsAttacking;
+            bool isFiring = _playerMovement.IsAttacking || (isKnifeDrawn && _meleeController != null && _meleeController.IsStabbing);
             bool isSprintJump = isAirborne && _playerMovement.IsSprintJumpActive;
 
             bool isMovingOnGround = isGrounded && (loco == LocomotionState.Jog ||
@@ -953,6 +1276,9 @@ namespace Scorched.Player
                 _currentJumpWeight = targetJump;
                 _recoilOffset = Vector3.zero;
                 _recoilRotOffset = Vector3.zero;
+                _recoilPosVel = Vector3.zero;
+                _recoilRotVel = Vector3.zero;
+                _vmRecoilBurstIndex = 0;
                 _lastProcOffset = Vector3.zero;
                 _lastProcRot = Quaternion.identity;
                 _currentMouseSway = Vector2.zero;
@@ -960,30 +1286,88 @@ namespace Scorched.Player
                 _bobAmpWeight = 0f;
             }
 
-            // ADS FOV Zoom: 80 deg (hip) -> 68 deg (iron sights)
-            _playerMovement.FieldOfViewProperty = Mathf.Lerp(_opt2FOV, _adsFOV, _currentAdsWeight);
+            // ADS FOV Zoom driven dynamically by equipped Scope:
+            // Iron Sights = 52 deg, Poor 1x = 50 deg, Good 2x = 30 deg, Great 4x = 15 deg
+            float targetAdsFov = _weaponController != null ? _weaponController.TargetAdsFOV : 52f;
+            _playerMovement.FieldOfViewProperty = Mathf.Lerp(_opt2FOV, targetAdsFov, _currentAdsWeight);
 
             float adsDamp = 1f - (_currentAdsWeight * 0.88f);
             float fireBobDamp = (isFiring && !isAiming) ? 0.45f : 1.0f;
+
+            // Continuous unattached weapon tremor/sway scaled by equipped Stabilizer (0% -> 10% -> 20% -> 50% reduction)
+            float stabilizerMult = _weaponController != null ? _weaponController.RecoilAndShakeMultiplier : 1.0f;
+            float basePosSwayAmp = 0.018f * stabilizerMult * (isKnifeDrawn ? 0.1f : 1.0f);
+            float baseRotSwayDeg = 1.65f * stabilizerMult * (isKnifeDrawn ? 0.1f : 1.0f);
+
+            var scopeKb = Keyboard.current;
+            bool hasOpticScope = !isKnifeDrawn && _weaponController != null && _weaponController.ScopeGrade != ItemGrade.None;
+            bool isSteadyingScope = hasOpticScope && isAiming && scopeKb != null && (Scorched.Settings.ScorchedSettingsManager.IsActionPressed(scopeKb, Scorched.Settings.ScorchedKeyAction.Sprint) || scopeKb.rightShiftKey.isPressed);
+            float adsTremorScale = Mathf.Lerp(1.0f, 0.72f, _currentAdsWeight) * (isSteadyingScope ? 0.16f : 1.0f);
+
+            float tNow = Time.time;
+            float tremorX = (Mathf.PerlinNoise(tNow * 2.7f, 1.3f) - 0.5f) * 2.0f + Mathf.Sin(tNow * 5.9f) * 0.35f;
+            float tremorY = (Mathf.PerlinNoise(4.9f, tNow * 3.1f) - 0.5f) * 2.0f + Mathf.Cos(tNow * 6.7f) * 0.35f;
+            Vector3 tremorPos = new Vector3(tremorX * basePosSwayAmp * adsTremorScale, tremorY * basePosSwayAmp * adsTremorScale, 0f);
+            Vector3 tremorRot = new Vector3(
+                tremorY * baseRotSwayDeg * adsTremorScale,
+                tremorX * (baseRotSwayDeg * 1.15f) * adsTremorScale,
+                tremorX * (baseRotSwayDeg * 0.45f) * adsTremorScale);
+
+            // Drive full-screen tactical optical scope overlay when ADSing with an attached Scope
+            bool allowScopeOverlay = hasOpticScope
+                && isAiming
+                && _currentAdsWeight >= 0.55f
+                && !ScorchedInputGates.IsGameplayBlocked
+                && (_healthController == null || _healthController.IsAlive);
+
+            if (allowScopeOverlay)
+            {
+                if (!_isScopeOverlayActive)
+                {
+                    _isScopeOverlayActive = true;
+                    SetViewmodelScopeHidden(true);
+                }
+
+                float swayScalePx = isSteadyingScope ? 2.5f : 14f * Mathf.Clamp(stabilizerMult, 0.35f, 1.25f);
+                Vector2 scopeSwayPx = new Vector2(
+                    (tremorX * swayScalePx) + (_recoilRotOffset.y * 5.5f),
+                    (tremorY * swayScalePx) - (_recoilRotOffset.x * 6.5f));
+                float rangeDist = MeasureScopeTargetDistance(_playerMovement.CameraTransform);
+                Scorched.UI.ScorchedScopeOverlayUI.EnsureInstance().UpdateScopeOverlay(
+                    true,
+                    _weaponController.ScopeGrade,
+                    _currentAdsWeight,
+                    rangeDist,
+                    isSteadyingScope,
+                    scopeSwayPx);
+            }
+            else
+            {
+                ClearScopeOverlayPresentation();
+            }
 
             // 2. Idle Breathing (~1.8 Hz, 0.003m vertical sine + micro-rotation)
             _breathTimer += dt * (_idleBreathingHz * 2f * Mathf.PI);
             float breathY = Mathf.Sin(_breathTimer) * _idleBreathingAmp * adsDamp * (1f - _currentSprintWeight * 0.4f);
             float breathRotX = Mathf.Cos(_breathTimer) * 0.25f * adsDamp;
 
-            // 3. Grounded Walk / Crouch-Run / Tactical Sprint Figure-8 Lissajous Sway (paused mid-air)
+            // 3. Grounded Walk / Crouch-Run / Tactical Sprint / Deep Flood Wading Figure-8 Lissajous Sway (paused mid-air)
+            float wadeDepth01 = Mathf.Clamp01(Mathf.InverseLerp(0.08f, 1.15f, _playerMovement.CurrentWaterSubmersionDepth));
             float bobFreq = isSprinting ? 13.5f : (loco == LocomotionState.CrouchedRun ? 6.0f : 7.8f);
+            bobFreq *= Mathf.Lerp(1.0f, 0.58f, wadeDepth01);
             if (dt > 0f && isMovingOnGround)
             {
                 _bobTimer += dt * bobFreq;
             }
             float targetBobAmp = !isMovingOnGround ? 0f : (isSprinting ? 1.9f : (loco == LocomotionState.CrouchedRun ? 0.78f : 1.0f));
+            targetBobAmp *= Mathf.Lerp(1.0f, 1.32f, wadeDepth01);
             _bobAmpWeight = dt > 0f
                 ? Mathf.MoveTowards(_bobAmpWeight, targetBobAmp, dt * (isMovingOnGround ? 9f : 12f))
                 : 0f;
 
             float bobX = Mathf.Sin(_bobTimer) * _walkBobAmount * _bobAmpWeight * adsDamp * fireBobDamp;
             float bobY = Mathf.Cos(_bobTimer * 2f) * (_walkBobAmount * 0.70f) * _bobAmpWeight * adsDamp * fireBobDamp;
+            bobY += _playerMovement.WadeDipMeters * 0.35f * adsDamp;
 
             // 4. Mouse Look Sway & Strafe Roll Inertia
             var mouse = Mouse.current;
@@ -1004,35 +1388,71 @@ namespace Scorched.Player
             float strafeInput = 0f;
             if (dt > 0f && keyboard != null)
             {
-                if (keyboard.aKey.isPressed) strafeInput -= 1f;
-                if (keyboard.dKey.isPressed) strafeInput += 1f;
+                if (Scorched.Settings.ScorchedSettingsManager.IsActionPressed(keyboard, Scorched.Settings.ScorchedKeyAction.MoveLeft)) strafeInput -= 1f;
+                if (Scorched.Settings.ScorchedSettingsManager.IsActionPressed(keyboard, Scorched.Settings.ScorchedKeyAction.MoveRight)) strafeInput += 1f;
             }
-            _currentStrafeRoll = dt > 0f ? Mathf.Lerp(_currentStrafeRoll, -strafeInput * 2.0f, dt * 10f) : 0f;
+            _currentStrafeRoll = dt > 0f ? Mathf.Lerp(_currentStrafeRoll, (-strafeInput * 2.0f) + (_playerMovement.WadeRollDegrees * 1.15f), dt * 10f) : 0f;
 
-            // 5. Firing Recoil Spring-Damper Recovery
+            // 5. AK-47 Velocity-Driven 2nd-Order Spring-Damper Recovery (smooth physical bolt return, zero teleporting)
             if (dt > 0f)
             {
-                _recoilOffset = Vector3.Lerp(_recoilOffset, Vector3.zero, dt * 16f);
-                _recoilRotOffset = Vector3.Lerp(_recoilRotOffset, Vector3.zero, dt * 16f);
+                float posStiffness = Mathf.Lerp(215f, 265f, _currentAdsWeight);
+                float posDamping = Mathf.Lerp(23.5f, 27.5f, _currentAdsWeight);
+                float rotStiffness = Mathf.Lerp(195f, 235f, _currentAdsWeight);
+                float rotDamping = Mathf.Lerp(21.0f, 24.5f, _currentAdsWeight);
+
+                float remaining = Mathf.Min(dt, 0.05f);
+                while (remaining > 0.0001f)
+                {
+                    float step = Mathf.Min(remaining, 1f / 120f);
+                    Vector3 posAccel = (-posStiffness * _recoilOffset) - (posDamping * _recoilPosVel);
+                    _recoilPosVel += posAccel * step;
+                    _recoilOffset += _recoilPosVel * step;
+
+                    Vector3 rotAccel = (-rotStiffness * _recoilRotOffset) - (rotDamping * _recoilRotVel);
+                    _recoilRotVel += rotAccel * step;
+                    _recoilRotOffset += _recoilRotVel * step;
+
+                    remaining -= step;
+                }
+
+                float maxBackTravel = Mathf.Lerp(-0.044f, -0.022f, _currentAdsWeight);
+                _recoilOffset.z = Mathf.Clamp(_recoilOffset.z, maxBackTravel, 0.015f);
+                _recoilOffset.y = Mathf.Clamp(_recoilOffset.y, -0.012f, 0.014f);
+                _recoilOffset.x = Mathf.Clamp(_recoilOffset.x, -0.012f, 0.012f);
+
+                _recoilRotOffset.x = Mathf.Clamp(_recoilRotOffset.x, -7.5f, 2.5f);
+                _recoilRotOffset.y = Mathf.Clamp(_recoilRotOffset.y, -3.5f, 3.5f);
+                _recoilRotOffset.z = Mathf.Clamp(_recoilRotOffset.z, -4.0f, 5.5f);
             }
 
             Vector3 procOffset = new Vector3(
                 bobX + (_currentMouseSway.x * 0.14f * adsDamp),
                 breathY + bobY + (_currentMouseSway.y * 0.14f * adsDamp),
                 0f
-            ) + _recoilOffset;
+            ) + tremorPos + _recoilOffset;
 
             Quaternion procRot = Quaternion.Euler(
-                breathRotX + _recoilRotOffset.x - (_currentMouseSway.y * _mouseSwayAmount * adsDamp),
-                _recoilRotOffset.y + (_currentMouseSway.x * _mouseSwayAmount * adsDamp),
-                _recoilRotOffset.z + (_currentStrafeRoll * adsDamp)
+                breathRotX + tremorRot.x + _recoilRotOffset.x - (_currentMouseSway.y * _mouseSwayAmount * adsDamp),
+                tremorRot.y + _recoilRotOffset.y + (_currentMouseSway.x * _mouseSwayAmount * adsDamp),
+                tremorRot.z + _recoilRotOffset.z + (_currentStrafeRoll * adsDamp)
             );
 
             _lastProcOffset = procOffset;
             _lastProcRot = procRot;
 
-            // 6. Pose Viewmodel AK-47 (Hip <-> Crouch/Jump <-> Tactical Sprint <-> ADS)
-            ApplyViewmodelWeaponPose(procOffset, procRot);
+            // 6. Pose Active Viewmodel (AK-47 vs Combat Knife)
+            if (isKnifeDrawn)
+            {
+                _viewmodelRig.transform.localPosition = Vector3.zero;
+                _viewmodelRig.transform.localRotation = Quaternion.identity;
+                _playerMovement.FieldOfViewProperty = _opt2FOV;
+                ApplyViewmodelKnifePose(procOffset, procRot);
+            }
+            else
+            {
+                ApplyViewmodelWeaponPose(procOffset, procRot);
+            }
 
             // 7. Position Viewmodel Shoulders & Solve Two-Bone IK AFTER weapon transform is finalized
             Transform camT = _viewmodelRig.transform;
@@ -1045,29 +1465,75 @@ namespace Scorched.Player
 
                 Vector3 baseLeftAnchor = Vector3.Lerp(_vmLeftShoulderAnchor, new Vector3(-0.11f, -0.68f, 0.21f), _currentSprintWeight);
                 Vector3 adsLeftAnchor = new Vector3(-0.02f, -0.48f, 0.40f);
-                Vector3 armLDest = camT.TransformPoint(Vector3.Lerp(baseLeftAnchor, adsLeftAnchor, _currentAdsWeight));
+                Vector3 armLDest = camT.TransformPoint(Vector3.Lerp(baseLeftAnchor, adsLeftAnchor, isKnifeDrawn ? 0f : _currentAdsWeight));
                 if (_vmShoulderL != null && _vmArmL != null)
                 {
                     _vmShoulderL.position += (armLDest - _vmArmL.position);
                 }
 
-                Vector3 baseRightAnchor = Vector3.Lerp(_vmRightShoulderAnchor, new Vector3(0.22f, -0.68f, -0.18f), _currentSprintWeight);
+                Vector3 baseRightAnchor;
+                if (isKnifeDrawn)
+                {
+                    float stabWeight = (_meleeController != null && _meleeController.IsStabbing)
+                        ? Mathf.Sin(Mathf.Clamp01(_meleeController.StabProgress01) * Mathf.PI)
+                        : 0f;
+                    // Keep shoulder ~0.41-0.44m behind knife so forearm points straight along blade (0 deg wrist clamp error!)
+                    Vector3 guardAnchor = new Vector3(0.32f, -0.44f, 0.04f);
+                    Vector3 lungeAnchor = new Vector3(0.24f, -0.32f, 0.16f);
+                    baseRightAnchor = Vector3.Lerp(guardAnchor, lungeAnchor, stabWeight);
+                }
+                else
+                {
+                    baseRightAnchor = Vector3.Lerp(_vmRightShoulderAnchor, new Vector3(0.22f, -0.68f, -0.18f), _currentSprintWeight);
+                }
                 Vector3 adsRightAnchor = new Vector3(0.12f, -0.56f, -0.01f);
-                Vector3 armRDest = camT.TransformPoint(Vector3.Lerp(baseRightAnchor, adsRightAnchor, _currentAdsWeight));
+                Vector3 armRDest = camT.TransformPoint(Vector3.Lerp(baseRightAnchor, adsRightAnchor, isKnifeDrawn ? 0f : _currentAdsWeight));
                 if (_vmShoulderR != null && _vmArmR != null)
                 {
                     _vmShoulderR.position += (armRDest - _vmArmR.position);
                 }
             }
 
-            if (_vmArmR != null && _vmForearmR != null && _vmHandR != null && _vmRGripTarget != null)
+            Transform rightTarget = isKnifeDrawn
+                ? (_vmKnifeGripTarget != null ? _vmKnifeGripTarget : _viewmodelKnife)
+                : _vmRGripTarget;
+
+            if (_vmArmR != null && _vmForearmR != null && _vmHandR != null && rightTarget != null)
             {
-                Vector3 rPole = camT.TransformPoint(Vector3.Lerp(_vmRightElbowPole, new Vector3(0.22f, -0.84f, -0.24f), _currentSprintWeight * (1f - _currentAdsWeight)));
-                SolveTwoBoneIKInternal(_vmArmR, _vmForearmR, _vmHandR, _vmRGripTarget.position, _vmRGripTarget.rotation, rPole);
+                Vector3 rPole;
+                if (isKnifeDrawn)
+                {
+                    float stabWeight = (_meleeController != null && _meleeController.IsStabbing)
+                        ? Mathf.Sin(Mathf.Clamp01(_meleeController.StabProgress01) * Mathf.PI)
+                        : 0f;
+                    Vector3 guardPole = new Vector3(0.38f, -0.62f, 0.00f);
+                    Vector3 lungePole = new Vector3(0.34f, -0.46f, 0.16f);
+                    rPole = camT.TransformPoint(Vector3.Lerp(guardPole, lungePole, stabWeight));
+                }
+                else
+                {
+                    rPole = camT.TransformPoint(Vector3.Lerp(_vmRightElbowPole, new Vector3(0.22f, -0.84f, -0.24f), _currentSprintWeight * (1f - _currentAdsWeight)));
+                }
+                SolveTwoBoneIKInternal(_vmArmR, _vmForearmR, _vmHandR, rightTarget.position, rightTarget.rotation, rPole);
+                if (isKnifeDrawn)
+                {
+                    _vmHandR.rotation = rightTarget.rotation;
+                }
                 ApplyForearmTwist(_vmForearmR, _vmHandR, _vmTwistR);
             }
 
-            if (_vmArmL != null && _vmForearmL != null && _vmHandL != null && _vmLGripTarget != null)
+            if (isKnifeDrawn)
+            {
+                if (_vmArmL != null && _vmForearmL != null && _vmHandL != null)
+                {
+                    Vector3 offhandPos = camT.TransformPoint(new Vector3(-0.26f, -0.44f, 0.26f) + procOffset * 0.5f);
+                    Quaternion offhandRot = camT.rotation * Quaternion.Euler(-18f, 32f, -40f);
+                    Vector3 lPole = camT.TransformPoint(_vmLeftElbowPole);
+                    SolveTwoBoneIKInternal(_vmArmL, _vmForearmL, _vmHandL, offhandPos, offhandRot, lPole);
+                    ApplyForearmTwist(_vmForearmL, _vmHandL, _vmTwistL);
+                }
+            }
+            else if (_vmArmL != null && _vmForearmL != null && _vmHandL != null && _vmLGripTarget != null)
             {
                 Vector3 sprintLeftPole = new Vector3(-0.10f, -0.74f, 0.23f);
                 Vector3 baseLeftPole = Vector3.Lerp(_vmLeftElbowPole, sprintLeftPole, _currentSprintWeight);
@@ -1077,30 +1543,117 @@ namespace Scorched.Player
                 ApplyForearmTwist(_vmForearmL, _vmHandL, _vmTwistL);
             }
 
-            ApplyViewmodelFingerPoses();
+            ApplyViewmodelFingerPoses(isKnifeDrawn);
         }
 
-        private void ApplyViewmodelFingerPoses()
+        private void ApplyViewmodelKnifePose(Vector3 procOffset, Quaternion procRot)
         {
-            if (_vmFingerPoseCache == null) return;
-            for (int i = 0; i < _vmFingerPoseCache.Length; i++)
+            if (_viewmodelKnife == null) return;
+
+            // Phase 2 Exact Camera-Local Guard Pose (bottom-right of 1920x1080 Game View)
+            Vector3 guardPos = new Vector3(0.20f, -0.22f, 0.42f);
+            Quaternion guardRot = Quaternion.Euler(15f, -20f, -10f);
+
+            Vector3 sprintPos = new Vector3(0.18f, -0.26f, 0.36f);
+            Quaternion sprintRot = Quaternion.Euler(22f, -28f, -14f);
+
+            Vector3 targetPos = Vector3.Lerp(guardPos, sprintPos, _currentSprintWeight * 0.6f);
+            Quaternion targetRot = Quaternion.Slerp(guardRot, sprintRot, _currentSprintWeight * 0.6f);
+
+            if (_meleeController != null && _meleeController.IsStabbing)
             {
-                if (_vmFingerPoseCache[i].bone != null)
+                float t = Mathf.Clamp01(_meleeController.StabProgress01);
+                Vector3 coilPos = new Vector3(0.26f, -0.18f, 0.30f);
+                Quaternion coilRot = Quaternion.Euler(4f, -4f, 6f);
+
+                Vector3 lungePos = new Vector3(0.08f, -0.14f, 0.56f);
+                Quaternion lungeRot = Quaternion.Euler(2f, -34f, -28f);
+
+                if (t < 0.20f)
                 {
-                    _vmFingerPoseCache[i].bone.localRotation = _vmFingerPoseCache[i].rot;
+                    float k = Mathf.SmoothStep(0f, 1f, t / 0.20f);
+                    targetPos = Vector3.Lerp(guardPos, coilPos, k);
+                    targetRot = Quaternion.Slerp(guardRot, coilRot, k);
+                }
+                else if (t < 0.42f)
+                {
+                    // Peak thrust lands ~0.18s into the stab (t ~ 0.375), aligned across center crosshair!
+                    float k = Mathf.SmoothStep(0f, 1f, (t - 0.20f) / 0.22f);
+                    targetPos = Vector3.Lerp(coilPos, lungePos, k);
+                    targetRot = Quaternion.Slerp(coilRot, lungeRot, k);
+                }
+                else
+                {
+                    float k = Mathf.SmoothStep(0f, 1f, (t - 0.42f) / 0.58f);
+                    targetPos = Vector3.Lerp(lungePos, guardPos, k);
+                    targetRot = Quaternion.Slerp(lungeRot, guardRot, k);
+                }
+            }
+
+            _viewmodelKnife.localPosition = targetPos + procOffset;
+            _viewmodelKnife.localRotation = targetRot * procRot;
+        }
+
+        private void ApplyViewmodelFingerPoses(bool isKnifeDrawn = false)
+        {
+            var cache = isKnifeDrawn && _vmKnifeFingerCache != null ? _vmKnifeFingerCache : _vmFingerPoseCache;
+            if (cache == null) return;
+            for (int i = 0; i < cache.Length; i++)
+            {
+                if (cache[i].bone != null)
+                {
+                    cache[i].bone.localRotation = cache[i].rot;
                 }
             }
         }
 
-        public void ApplyViewmodelRecoilKick()
+        private void ApplyThirdPersonKnifeFingerCurl()
         {
+            if (_tpKnifeFingerCache == null) return;
+            for (int i = 0; i < _tpKnifeFingerCache.Length; i++)
+            {
+                if (_tpKnifeFingerCache[i].bone != null)
+                {
+                    _tpKnifeFingerCache[i].bone.localRotation = _tpKnifeFingerCache[i].rot;
+                }
+            }
+        }
+
+        public void ApplyViewmodelRecoilKick(float stabilizerRecoilMultiplier = 1.0f)
+        {
+            float m = Mathf.Clamp(stabilizerRecoilMultiplier, 0.2f, 2.0f);
+            float ads = Mathf.Clamp01(_currentAdsWeight);
+            _vmRecoilBurstIndex++;
+
             if (_mode == FPSPerspectiveMode.DedicatedViewmodel_ModernWarfare)
             {
-                _recoilOffset += new Vector3(0f, 0.005f, -0.045f);
-                _recoilOffset.z = Mathf.Max(_recoilOffset.z, -0.085f);
-                _recoilOffset.y = Mathf.Min(_recoilOffset.y, 0.015f);
-                _recoilRotOffset += new Vector3(-2.6f, UnityEngine.Random.Range(-0.45f, 0.45f), UnityEngine.Random.Range(-0.5f, 0.5f));
-                _recoilRotOffset.x = Mathf.Max(_recoilRotOffset.x, -7.5f);
+                // Realistic 7.62x39 AK-47 bolt-carrier velocity impulse (accelerates smoothly into shoulder instead of teleporting 1-frame)
+                float posZVel = Mathf.Lerp(-0.48f, -0.25f, ads) * m;
+                float posYVel = Mathf.Lerp(0.085f, 0.042f, ads) * m;
+                float posXVel = UnityEngine.Random.Range(-0.045f, 0.045f) * Mathf.Lerp(1.0f, 0.45f, ads) * m;
+                _recoilPosVel += new Vector3(posXVel, posYVel, posZVel);
+
+                float pitchRotVel = Mathf.Lerp(-78.0f, -46.0f, ads) * m;
+                float yawWave = Mathf.Sin(_vmRecoilBurstIndex * 1.2f) * 10.0f + UnityEngine.Random.Range(-10.0f, 16.0f);
+                float yawRotVel = yawWave * Mathf.Lerp(1.0f, 0.50f, ads) * m;
+                // Right-side steel charging handle / piston torque induces signature clockwise Z-roll snap
+                float rollRotVel = UnityEngine.Random.Range(10.0f, 34.0f) * Mathf.Lerp(1.0f, 0.55f, ads) * m;
+                if (UnityEngine.Random.value < 0.25f) rollRotVel = -rollRotVel * 0.55f;
+
+                _recoilRotVel += new Vector3(pitchRotVel, yawRotVel, rollRotVel);
+            }
+
+            if (_playerMovement != null && (!IsSpawned || IsOwner))
+            {
+                _playerMovement.AddWeaponRecoilCameraKickWithAds(m, ads);
+            }
+        }
+
+        public void RefreshAttachmentVisuals(ItemGrade scope, ItemGrade stabilizer, ItemGrade magazine)
+        {
+            if (_viewmodelWeapon != null)
+            {
+                ScorchedAttachmentMountUtility.RefreshAttachments(_viewmodelWeapon, scope, stabilizer, magazine, true);
             }
         }
         #endregion
@@ -1132,9 +1685,13 @@ namespace Scorched.Player
             Transform vmRifle = existingRig.Find("Viewmodel_AK47");
             if (vmRifle == null)
             {
-                GameObject sourcePrefab = null;
+                GameObject sourcePrefab = _viewmodelAk47Prefab;
 #if UNITY_EDITOR
-                sourcePrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Weapon/AK47NoSubdiv.fbx");
+                if (sourcePrefab == null)
+                {
+                    sourcePrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Asset Store/Weapons/AK47/Models/Weapon/AK47NoSubdiv.fbx")
+                                ?? UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Weapon/AK47NoSubdiv.fbx");
+                }
 #endif
                 if (sourcePrefab == null && _weaponHandler != null && _weaponHandler.EquippedWeapon != null)
                 {
@@ -1150,13 +1707,18 @@ namespace Scorched.Player
                     clone.transform.localRotation = Quaternion.Euler(_vmHipEuler);
                     clone.transform.localScale = Vector3.one;
 
+                    var rifleMat = _viewmodelRifleMaterial;
 #if UNITY_EDITOR
-                    var rifleMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Models/Weapon/Materials/RIfle.mat");
+                    if (rifleMat == null)
+                    {
+                        rifleMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Prefabs/Asset Store/Weapons/AK47/Models/Weapon/Materials/RIfle.mat")
+                                ?? UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Models/Weapon/Materials/RIfle.mat");
+                    }
+#endif
                     if (rifleMat != null)
                     {
                         foreach (var mr in clone.GetComponentsInChildren<MeshRenderer>()) mr.sharedMaterial = rifleMat;
                     }
-#endif
 
                     foreach (var c in clone.GetComponentsInChildren<Collider>()) SafeDestroy(c);
                     foreach (var nb in clone.GetComponentsInChildren<NetworkBehaviour>()) SafeDestroy(nb);
@@ -1168,18 +1730,65 @@ namespace Scorched.Player
             _viewmodelWeapon = vmRifle;
             if (_viewmodelWeapon != null)
             {
+                EnsureWeaponRenderersReady(_viewmodelWeapon);
                 EnsureMuzzlePointOnTransform(_viewmodelWeapon);
                 _vmRGripTarget = EnsureRightHandGripTarget(_viewmodelWeapon);
                 _vmLGripTarget = EnsureLeftHandGripTarget(_viewmodelWeapon);
+                if (_weaponController != null)
+                {
+                    ScorchedAttachmentMountUtility.RefreshAttachments(
+                        _viewmodelWeapon,
+                        _weaponController.ScopeGrade,
+                        _weaponController.StabilizerGrade,
+                        _weaponController.MagazineGrade,
+                        true);
+                }
+            }
+
+            // 1b. Ensure Combat Knife Viewmodel
+            Transform vmKnife = existingRig.Find("Viewmodel_CombatKnife");
+            if (vmKnife == null)
+            {
+                GameObject knifePrefab = null;
+#if UNITY_EDITOR
+                knifePrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Weapons/CombatKnife_Viewmodel.prefab");
+#endif
+                if (knifePrefab == null)
+                {
+                    knifePrefab = Resources.Load<GameObject>("Weapons/CombatKnife_Viewmodel");
+                }
+                if (knifePrefab != null)
+                {
+                    var knifeClone = Instantiate(knifePrefab, existingRig);
+                    knifeClone.name = "Viewmodel_CombatKnife";
+                    knifeClone.transform.localPosition = new Vector3(0.20f, -0.22f, 0.42f);
+                    knifeClone.transform.localRotation = Quaternion.Euler(15f, -20f, -10f);
+                    knifeClone.transform.localScale = Vector3.one;
+                    foreach (var c in knifeClone.GetComponentsInChildren<Collider>()) SafeDestroy(c);
+                    foreach (var nb in knifeClone.GetComponentsInChildren<NetworkBehaviour>()) SafeDestroy(nb);
+                    foreach (var no in knifeClone.GetComponentsInChildren<NetworkObject>()) SafeDestroy(no);
+                    vmKnife = knifeClone.transform;
+                }
+            }
+
+            _viewmodelKnife = vmKnife;
+            if (_viewmodelKnife != null)
+            {
+                EnsureWeaponRenderersReady(_viewmodelKnife);
+                _vmKnifeGripTarget = FindDeepChild(_viewmodelKnife, "KnifeGripTarget") ?? _viewmodelKnife;
             }
 
             // 2. Ensure Arms Character (Full UpperArm + Forearm + Gloves mesh, Animator disabled so IK & HumanPose fingers drive bones)
             Transform vmArms = existingRig.Find("Viewmodel_BanditArms");
             if (vmArms == null)
             {
-                GameObject banditFbx = null;
+                GameObject banditFbx = _viewmodelBanditFbx;
 #if UNITY_EDITOR
-                banditFbx = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Abandoned World/MilitaryMercenaryBandit/Meshes/MilitaryMercenaryBandit.fbx");
+                if (banditFbx == null)
+                {
+                    banditFbx = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Asset Store/Player/Abandoned World/MilitaryMercenaryBandit/Meshes/MilitaryMercenaryBandit.fbx")
+                             ?? UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Abandoned World/MilitaryMercenaryBandit/Meshes/MilitaryMercenaryBandit.fbx");
+                }
 #endif
                 if (banditFbx != null)
                 {
@@ -1211,11 +1820,11 @@ namespace Scorched.Player
                     smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 }
 
-                // Hide head/neck bones defensively in case a full-body mesh is ever assigned
+                // Keep all viewmodel skeleton bones at Vector3.one (FPS_Bandit_PureArms already excludes torso/neck/head)
                 var headB = FindDeepChild(vmArms, "head.x");
                 var neckB = FindDeepChild(vmArms, "neck.x");
-                if (headB != null) headB.localScale = Vector3.zero;
-                if (neckB != null) neckB.localScale = Vector3.zero;
+                if (headB != null) headB.localScale = Vector3.one;
+                if (neckB != null) neckB.localScale = Vector3.one;
             }
 
             _viewmodelArms = vmArms != null ? vmArms.gameObject : null;
@@ -1243,6 +1852,21 @@ namespace Scorched.Player
                         HumanPoseFingerGrips[i].rot
                     );
                 }
+
+                _vmKnifeFingerCache = new (Transform, Quaternion)[RightKnifeFingerGrips.Length];
+                for (int i = 0; i < RightKnifeFingerGrips.Length; i++)
+                {
+                    _vmKnifeFingerCache[i] = (
+                        FindDeepChild(_viewmodelArms.transform, RightKnifeFingerGrips[i].name),
+                        RightKnifeFingerGrips[i].rot
+                    );
+                }
+            }
+
+            bool isRifleDrawn = _weaponController == null || _weaponController.IsWeaponDrawn;
+            if (!isRifleDrawn && _viewmodelRig != null)
+            {
+                _viewmodelRig.SetActive(false);
             }
         }
 

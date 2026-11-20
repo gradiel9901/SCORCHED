@@ -32,8 +32,15 @@ namespace Scorched.UI
         private LootContainerInteractable _boundContainer;
         private PlayerInventoryController _boundInventory;
         private bool _isVisible;
+        private float _uiOpenGraceUntil = -1f;
+        private float _openStartTime = -1f;
+        private int _openedOnFrame = -1;
+        private bool _sawPickupInCurrentSession;
+        private float _lastPickupTime = -1f;
+        private float _emptyAfterPickupSince = -1f;
 
         public bool IsVisible => _isVisible;
+        public static bool IsLootUIOpen => Instance != null && Instance._isVisible;
         public LootContainerInteractable ActiveContainer => _boundContainer;
 
         private void Awake()
@@ -60,8 +67,32 @@ namespace Scorched.UI
             SetContainer(null);
         }
 
+        public void OpenLootUI(LootContainerInteractable container)
+        {
+            SetContainer(container);
+        }
+
         public void SetContainer(LootContainerInteractable container)
         {
+            if (container != null && _isVisible && _boundContainer == container)
+            {
+                if (_rootPanel != null && !_rootPanel.activeSelf)
+                {
+                    _rootPanel.SetActive(true);
+                }
+
+                if (_boundInventory == null)
+                {
+                    _boundInventory = PlayerInventoryController.LocalInstance;
+                }
+
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                UpdatePanelPlacement();
+                RefreshAll();
+                return;
+            }
+
             UnbindContainer();
             _boundContainer = container;
             _isVisible = container != null;
@@ -71,8 +102,23 @@ namespace Scorched.UI
                 _rootPanel.SetActive(_isVisible);
             }
 
-            if (_isVisible)
+            if (!_isVisible)
             {
+                _uiOpenGraceUntil = -1f;
+                ScorchedInputGates.UiOpenGraceUntil = -1f;
+            }
+            else
+            {
+                _openedOnFrame = Time.frameCount;
+                _openStartTime = Time.unscaledTime;
+                _uiOpenGraceUntil = Time.unscaledTime + 1.2f;
+                _sawPickupInCurrentSession = false;
+                _lastPickupTime = -1f;
+                _emptyAfterPickupSince = -1f;
+                ScorchedInputGates.UiOpenGraceUntil = _uiOpenGraceUntil;
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+
                 EnsureEventSystemExists();
                 _boundInventory = PlayerInventoryController.LocalInstance;
                 if (_boundContainer != null)
@@ -102,6 +148,8 @@ namespace Scorched.UI
                 _boundInventory = PlayerInventoryController.LocalInstance;
             }
 
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
             UpdatePanelPlacement();
 
             if (_boundContainer == null)
@@ -109,6 +157,22 @@ namespace Scorched.UI
                 PlayerScavengeInteractor.CloseActiveContainer();
                 return;
             }
+
+            if (ShouldAutoCloseEmptyContainer())
+            {
+                PlayerScavengeInteractor.CloseActiveContainer();
+                return;
+            }
+        }
+
+        private bool ShouldAutoCloseEmptyContainer()
+        {
+            return _isVisible
+                && _boundContainer != null
+                && _sawPickupInCurrentSession
+                && _boundContainer.HasRolledLoot
+                && !_boundContainer.IsGeneratingOrSyncingLoot
+                && _boundContainer.LootItems.Count == 0;
         }
 
         private void UnbindContainer()
@@ -124,12 +188,13 @@ namespace Scorched.UI
         {
             if (!_isVisible || _boundContainer == null) return;
 
-            if (_boundContainer.HasRolledLoot && _boundContainer.LootItems.Count == 0)
+            if (ShouldAutoCloseEmptyContainer())
             {
                 PlayerScavengeInteractor.CloseActiveContainer();
                 return;
             }
 
+            _emptyAfterPickupSince = -1f;
             RefreshAll();
         }
 
@@ -228,11 +293,11 @@ namespace Scorched.UI
             _lootAllButton.colors = colors;
             _lootAllButton.onClick.AddListener(HandleLootAllClicked);
 
-            CreateLabel("LootAllLabel", btnGo.transform, "LOOT ALL", 12, FontStyle.Bold, TextAnchor.MiddleCenter,
+            CreateLabel("LootAllLabel", btnGo.transform, "[E] LOOT ALL", 12, FontStyle.Bold, TextAnchor.MiddleCenter,
                 Color.white, Vector2.zero, new Vector2(300f, 30f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
 
             // Hint footer
-            CreateLabel("FooterHint", _rootPanel.transform, "R-CLICK: TAKE ITEM   |   B: BACKPACK   |   E / ESC: CLOSE",
+            CreateLabel("FooterHint", _rootPanel.transform, "R-CLICK: TAKE ITEM   |   [E] LOOT ALL   |   TAB / ESC: CLOSE",
                 9, FontStyle.Bold, TextAnchor.MiddleCenter, new Color(0.62f, 0.66f, 0.72f, 1f),
                 new Vector2(0f, 12f), new Vector2(328f, 18f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
         }
@@ -358,12 +423,32 @@ namespace Scorched.UI
         private void HandleRowRightClick(string entryGuid)
         {
             if (_boundContainer == null || _boundInventory == null || string.IsNullOrEmpty(entryGuid)) return;
+            _sawPickupInCurrentSession = true;
+            _lastPickupTime = Time.unscaledTime;
             _boundInventory.RequestTakeContainerItem(_boundContainer, entryGuid);
+        }
+
+        /// <summary>
+        /// Keyboard [E] shortcut while a container window is already open:
+        /// loots all items when non-empty and returns true, or returns false if empty.
+        /// </summary>
+        public bool TriggerLootAllShortcut()
+        {
+            if (!_isVisible || _boundContainer == null || _boundInventory == null) return false;
+            bool stillSyncing = !_boundContainer.HasRolledLoot || _boundContainer.IsGeneratingOrSyncingLoot;
+            if (!stillSyncing && (_boundContainer.LootItems == null || _boundContainer.LootItems.Count == 0))
+            {
+                return false;
+            }
+            HandleLootAllClicked();
+            return true;
         }
 
         private void HandleLootAllClicked()
         {
             if (_boundContainer == null || _boundInventory == null) return;
+            _sawPickupInCurrentSession = true;
+            _lastPickupTime = Time.unscaledTime;
             _boundInventory.RequestLootAllContainer(_boundContainer);
         }
 
@@ -405,11 +490,9 @@ namespace Scorched.UI
 
         private static void EnsureEventSystemExists()
         {
-            if (EventSystem.current == null)
-            {
-                var es = new GameObject("EventSystem", typeof(EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
-                DontDestroyOnLoad(es);
-            }
+            if (EventSystem.current != null || FindAnyObjectByType<EventSystem>() != null) return;
+            var es = new GameObject("EventSystem", typeof(EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
+            DontDestroyOnLoad(es);
         }
 
         private class ContainerLootRowHandler : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler

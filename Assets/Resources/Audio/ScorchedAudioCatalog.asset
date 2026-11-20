@@ -1,0 +1,188 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 26602cbdd4d3e934dbc60842c209088b, type: 3}
+  m_Name: ScorchedAudioCatalog
+  m_EditorClassIdentifier: Assembly-CSharp::Scorched.Audio.ScorchedAudioCatalogSO
+  droughtWalkSteps:
+  - {fileID: 8300000, guid: ec523880320ae014c907e6b5f87d23e6, type: 3}
+  - {fileID: 8300000, guid: 69ff0d79e2d47254b85076a02bf8c3c5, type: 3}
+  - {fileID: 8300000, guid: 11cd3be2e8f338142848a2bad2ba7bdf, type: 3}
+  - {fileID: 8300000, guid: a587a06ff05af5f4b91b3c31047c1801, type: 3}
+  droughtRunSteps:
+  - {fileID: 8300000, guid: fd36a0161d578c44a8332eef132ccd39, type: 3}
+  - {fileID: 8300000, guid: 1b5ec69c437c70540988f3343e0a8f29, type: 3}
+  - {fileID: 8300000, guid: 52d65ee7264d37a40a552df21e66221a, type: 3}
+  - {fileID: 8300000, guid: b18d0625694440440be2a43d24d46e0f, type: 3}
+  droughtCrouchRunSteps:
+  - {fileID: 8300000, guid: 79572dcdd70a3bd4e83e3110303f6cbf, type: 3}
+  - {fileID: 8300000, guid: 9c47dcf4d24d15649b6daa2ec49ad146, type: 3}
+  - {fileID: 8300000, guid: 776abadeefb3be542b980d45eafafaea, type: 3}
+  - {fileID: 8300000, guid: 231d7cac2ed3cf8499cb5f60fe3cab53, type: 3}
+  droughtEnemySteps:
+  - {fileID: 8300000, guid: e9b4f13361e3f4d43959640f8a115d20, type: 3}
+  - {fileID: 8300000, guid: 16cf246a6470be34eba0d2eed4a6f55b, type: 3}
+  - {fileID: 8300000, guid: ccfa59d208c95f248a0989e00bc075ff, type: 3}
+  - {fileID: 8300000, guid: 920eefc7088a30f4798636de9ae7a149, type: 3}
+  droughtConcreteWalkSteps:
+  - {fileID: 8300000, guid: 3bd87124848c815439a7f395ceed3f80, type: 3}
+  - {fileID: 8300000, guid: 98504367a0c293f4ab89c82816e6c654, type: 3}
+  - {fileID: 8300000, guid: e2cde54f8a329fa479460b0a0a34a017, type: 3}
+  - {fileID: 8300000, guid: 8680cf9691028624d98b608ccd4adfdd, type: 3}
+  droughtConcreteRunSteps:
+  - {fileID: 8300000, guid: 8f77a056a3fccfb4593f8bc7b72edd96, type: 3}
+  - {fileID: 8300000, guid: 677bd80c048fa1a42ae432e128f53f7f, type: 3}
+  - {fileID: 8300000, guid: 021750828cdca764dbb2fb1f547473be, type: 3}
+  - {fileID: 8300000, guid: a9e6090bf63b18b41a9af983f6cb7409, type: 3}
+  droughtConcreteCrouchRunSteps:
+  - {fileID: 8300000, guid: 754efd1f9bee29d4eafff700d3195eab, type: 3}
+  - {fileID: 8300000, guid: 785acd4e41ed80f448301130f847cf8e, type: 3}
+  - {fileID: 8300000, guid: 5ee3d923ef88a6f4f8262bb371c36d0a, type: 3}
+  - {fileID: 8300000, guid: 216236f28ed1a7341b3d66f206572226, type: 3}
+  droughtMetalWalkSteps:
+  - {fileID: 8300000, guid: 4f725a9c8d457664ea1938364083eec9, type: 3}
+  - {fileID: 8300000, guid: a62a8c6688a5ccb4abc82c92bd7e0f13, type: 3}
+  - {fileID: 8300000, guid: 0111acf25c44f94498fddbf59f3ee4de, type: 3}
+  - {fileID: 8300000, guid: 7b437ae23d64149468bfb529e60e126c, type: 3}
+  droughtMetalRunSteps:
+  - {fileID: 8300000, guid: 550980c8a8bb12a488cb84e42b39379e, type: 3}
+  - {fileID: 8300000, guid: cf062729647060b4b842930c62efd7d0, type: 3}
+  - {fileID: 8300000, guid: f26af66c2261dff459d08b7875c97458, type: 3}
+  - {fileID: 8300000, guid: 58b82e21295fb084d9002a6c921017ce, type: 3}
+  droughtMetalCrouchRunSteps:
+  - {fileID: 8300000, guid: c88e9d01af504b54fa88bbc26c626b82, type: 3}
+  - {fileID: 8300000, guid: 2d80d1c1c928060489ae02b0c7c9d679, type: 3}
+  - {fileID: 8300000, guid: 53cb0111533c35e4abf49cc6fa85a9e2, type: 3}
+  - {fileID: 8300000, guid: a9f2cfb2d5e566a4d974d58b1a2ed13d, type: 3}
+  monsoonMudWalkSteps:
+  - {fileID: 8300000, guid: 3d3db23c1caceaf438a2dd032bb85887, type: 3}
+  - {fileID: 8300000, guid: 9e70997af1d2a62419b0bddedb340a70, type: 3}
+  - {fileID: 8300000, guid: d89723e648bccd943b84894b1772a39c, type: 3}
+  - {fileID: 8300000, guid: 2e94ee82997773e49affc7f94616f671, type: 3}
+  monsoonMudRunSteps:
+  - {fileID: 8300000, guid: 33f8a01961616b944b63deff658f6991, type: 3}
+  - {fileID: 8300000, guid: 0316eea05da3d964d818985902e2b542, type: 3}
+  - {fileID: 8300000, guid: db124be3b13a14142a7af0f34cc9bd94, type: 3}
+  - {fileID: 8300000, guid: be136df5eb50a7c48a04db828535fa38, type: 3}
+  monsoonMudCrouchRunSteps:
+  - {fileID: 8300000, guid: 21cb9a51bdb2cd2418d41075930ec52c, type: 3}
+  - {fileID: 8300000, guid: 7a01d9397260efc478e0e7f596071053, type: 3}
+  - {fileID: 8300000, guid: 892049c81d48b514c9b436da6b7637d9, type: 3}
+  - {fileID: 8300000, guid: 9146ad6e715082b4297f7487d8518991, type: 3}
+  monsoonMudEnemySteps:
+  - {fileID: 8300000, guid: 5769a261a90582b43a75a7171cf73525, type: 3}
+  - {fileID: 8300000, guid: a616906d3a01fc94e83d9787ebd2f6f2, type: 3}
+  - {fileID: 8300000, guid: e1446c27b3c3ee2499fe4854263c2276, type: 3}
+  - {fileID: 8300000, guid: e0af43200563d584da2ee1f6752515b8, type: 3}
+  monsoonConcreteWalkSteps:
+  - {fileID: 8300000, guid: aff609bc9e8995747ae832f5afb1e974, type: 3}
+  - {fileID: 8300000, guid: b550013a5eca78f4f85f4a92c910b87e, type: 3}
+  - {fileID: 8300000, guid: d698dbe233e26414b8a44980f6cb97c0, type: 3}
+  - {fileID: 8300000, guid: a89d82c15befc9c4ca86207acd408c6b, type: 3}
+  monsoonConcreteRunSteps:
+  - {fileID: 8300000, guid: 32882099ebf121c4b9ca1930566197fd, type: 3}
+  - {fileID: 8300000, guid: 214ea1f39dd7a1a4f89f832c6bfc6a02, type: 3}
+  - {fileID: 8300000, guid: e1a53d8d8b5e9e148b91736402ff7660, type: 3}
+  - {fileID: 8300000, guid: ab5e30ee98db9e144babc4af3214c0ff, type: 3}
+  monsoonConcreteCrouchRunSteps:
+  - {fileID: 8300000, guid: 6732d7fcae455fe41aadd096b5040e85, type: 3}
+  - {fileID: 8300000, guid: 5c6d8a718440431409de0c61c24bf45c, type: 3}
+  - {fileID: 8300000, guid: 64a1d383c8e639243bf93ae9a7e3328f, type: 3}
+  - {fileID: 8300000, guid: 07b551ff27d263045b172c94110084e5, type: 3}
+  monsoonMetalWalkSteps:
+  - {fileID: 8300000, guid: 028c44b29919e2d469324ab2453a5403, type: 3}
+  - {fileID: 8300000, guid: 7e450636c25556e4b9e3d6b3d83dbcc0, type: 3}
+  - {fileID: 8300000, guid: 64e34789c97ac4842a27ac92ce70e8ce, type: 3}
+  - {fileID: 8300000, guid: 48f7f39d9de73d34b9f92d5c13254c0c, type: 3}
+  monsoonMetalRunSteps:
+  - {fileID: 8300000, guid: 52c724e270fd38f499acf5c4f9400e35, type: 3}
+  - {fileID: 8300000, guid: aa6346e282ddc6445973a9331b5c76e8, type: 3}
+  - {fileID: 8300000, guid: 78ef63a806027794cb0ef3fe43ca485e, type: 3}
+  - {fileID: 8300000, guid: acee0e815fd4345409e0a4301a464a6c, type: 3}
+  monsoonMetalCrouchRunSteps:
+  - {fileID: 8300000, guid: d340f6648ac963245a51c80981b8e8c2, type: 3}
+  - {fileID: 8300000, guid: ca634f0236c104644ba25ec26775b5b7, type: 3}
+  - {fileID: 8300000, guid: 4b00bcb3244a3ee4698a5d883db95775, type: 3}
+  - {fileID: 8300000, guid: a907db5ca3adf814a963058ac23c1135, type: 3}
+  floodWadeWalkSteps:
+  - {fileID: 8300000, guid: 96cf26af937c4ee429397236dd822455, type: 3}
+  - {fileID: 8300000, guid: c8c1cb367d744eb46a21cce816c0bfea, type: 3}
+  - {fileID: 8300000, guid: 4a58a2f1a4bcd8b43ae1a66e610d4ad1, type: 3}
+  - {fileID: 8300000, guid: 61fc02dec13d65f49a533b72eeed35f2, type: 3}
+  floodChurnRunSteps:
+  - {fileID: 8300000, guid: 63ee4b0282b718f419fcd19ff34d463c, type: 3}
+  - {fileID: 8300000, guid: e7608856a0f64434b9963af1a45238a0, type: 3}
+  - {fileID: 8300000, guid: 1795b73b586a07b4982df6bd064a6960, type: 3}
+  - {fileID: 8300000, guid: 2dfccd7fc8c2e40468631eb33448d32f, type: 3}
+  floodSloshCrouchSteps:
+  - {fileID: 8300000, guid: 4d487d7449c430b46b0b2b39818b6ac6, type: 3}
+  - {fileID: 8300000, guid: b43324212802dee4fab0cc80cfeb48c2, type: 3}
+  - {fileID: 8300000, guid: 3f41d93e749007d4ea66b351130e53cf, type: 3}
+  - {fileID: 8300000, guid: 76727b1f3dda00441a242a26c9576700, type: 3}
+  floodSplashEnemySteps:
+  - {fileID: 8300000, guid: 766342239d901d640af6d4a1d1a269c6, type: 3}
+  - {fileID: 8300000, guid: 8b9232d8af314624e8ba5cb4d97c1fca, type: 3}
+  - {fileID: 8300000, guid: 85778295335e7cb40bf3248285d7d4ce, type: 3}
+  - {fileID: 8300000, guid: e49c553a3cf073a469f4217b4519161a, type: 3}
+  stanceStandToCrouch: {fileID: 8300000, guid: 80253914c36d3e44d87790d86f041da4, type: 3}
+  jumpLaunch: {fileID: 8300000, guid: 3420c7194afd8bb479cc03d877075864, type: 3}
+  jumpLandDry: {fileID: 8300000, guid: e9e9199744f62554b9bed393e5380b72, type: 3}
+  jumpLandWetSplash: {fileID: 8300000, guid: b26b6f212be748c4894ac68bc9da8486, type: 3}
+  breathIdleLoop: {fileID: 8300000, guid: f4535ba9e3d10b646a1ca4c48481488d, type: 3}
+  breathRunLoop: {fileID: 8300000, guid: b2a01dd777e27f84f948c39f0603f7b7, type: 3}
+  extractionBeaconHumLoop: {fileID: 8300000, guid: a96bf3c8183bc7140a5321d65e5ed4be, type: 3}
+  extractionTerminalOpen: {fileID: 8300000, guid: c64b2f1ce85a0e54b93df32a83b1591b, type: 3}
+  extractionDeliverItem: {fileID: 8300000, guid: 562c35f1a168c1b4b86d3e263bea3009, type: 3}
+  extractionPadCooldownLock: {fileID: 8300000, guid: 10c56ccfd6dca854e876eb5b0415bc2b, type: 3}
+  lootBoxOpen: {fileID: 8300000, guid: 243ce5a8c58f92141b438ca2eacc044c, type: 3}
+  lootTrashcanOpen: {fileID: 8300000, guid: 7f4ba694cfa621f4d8c9e22f423f0256, type: 3}
+  lootTrashcanClose: {fileID: 8300000, guid: 5e375ff452b6d9b4192e3650ca900b19, type: 3}
+  lootSupplyOpen: {fileID: 8300000, guid: d66328c5885a38e4dbcc71f61c360d0a, type: 3}
+  lootSupplyClose: {fileID: 8300000, guid: 24470fab5eaeeaa489c736c9e0f82a96, type: 3}
+  switchFood: {fileID: 8300000, guid: ac76fdfd67e1ca441b916e47f43782c5, type: 3}
+  switchWater: {fileID: 8300000, guid: 9e1e25b758fb5994184e0aefbbc6aff2, type: 3}
+  switchBandage: {fileID: 8300000, guid: 783d2620481162d4fbf02e9821f73ec2, type: 3}
+  switchGunAK47: {fileID: 8300000, guid: da6b92b0d1957ae45a1e9c8cd457bc1c, type: 3}
+  switchKnife: {fileID: 8300000, guid: 08944d3778a374c4196a5e343c0af29a, type: 3}
+  drinkWater: {fileID: 8300000, guid: 2071b8b9653157b49b6dab1e738ab1ad, type: 3}
+  playerEat: {fileID: 8300000, guid: b220053a011aee24ea808df3c6b650f4, type: 3}
+  playerBandage: {fileID: 8300000, guid: 1dd73a570ff2a104a9672b1d68b67687, type: 3}
+  itemPickup: {fileID: 8300000, guid: c09dab0505482b745a96a80fac22be99, type: 3}
+  ak47FireShots:
+  - {fileID: 8300000, guid: e62d2a86c67178743a24dff3cff58db1, type: 3}
+  - {fileID: 8300000, guid: 5a2b180486cfd714f9e3c912ab91545a, type: 3}
+  - {fileID: 8300000, guid: fcc1cf9c2a5e6e74a83f40033ce2c67d, type: 3}
+  - {fileID: 8300000, guid: 9265ebe1212a3854e9dd4f42b25f5d71, type: 3}
+  ak47Reload: {fileID: 8300000, guid: 7814e8a2d30d536499e9e42a073ccb0b, type: 3}
+  bulletHitSelf: {fileID: 8300000, guid: 0f1a80f4909be554fb52dd20d8cf1eaa, type: 3}
+  bulletHitEnemy: {fileID: 8300000, guid: ae96839861a1299498c7abf087774897, type: 3}
+  beingStabbed: {fileID: 8300000, guid: 9239c0e97308b8d47b8ca726466fce84, type: 3}
+  criticalDownEnter: {fileID: 8300000, guid: 09a35a5bf04e01d4287c3760a1660c9e, type: 3}
+  criticalDownHeartbeatLoop: {fileID: 8300000, guid: 356cc8376e3c6024194a9702a8ecaa75, type: 3}
+  selfReviveInject: {fileID: 8300000, guid: 739463cc10d4f804e9cc526b30736dc7, type: 3}
+  selfReviveComplete: {fileID: 8300000, guid: 642f12a292018374facb4bec8764245d, type: 3}
+  playerDeath: {fileID: 8300000, guid: a9bb785f0ca23e949a9bc854e5d431b0, type: 3}
+  playerDeaths:
+  - {fileID: 8300000, guid: 4088bebd667dc8a4986e0783bd4d972a, type: 3}
+  - {fileID: 8300000, guid: 3f6e4f2967d4c5c4393653e396fce94c, type: 3}
+  - {fileID: 8300000, guid: b0953d1d005036041912d4f163c46b57, type: 3}
+  - {fileID: 8300000, guid: 1016cfda1f32ed848b4c7ad933a7a9c3, type: 3}
+  itemCrafting: {fileID: 8300000, guid: 0ae43b57a460a5049894c2850cf8118c, type: 3}
+  ambSolarDroughtLoop: {fileID: 8300000, guid: 249867c508363a54ab6176b4d79194ab, type: 3}
+  ambMonsoonDelugeLoop: {fileID: 8300000, guid: e453d824240359d4a8f7765d4fc793d7, type: 3}
+  ambUnderFloodLoop: {fileID: 8300000, guid: c013c3495a6450348b0cbab43f8eeedc, type: 3}
+  mainMenuBgMusic: {fileID: 8300000, guid: 3fa5db86bdbfd05489e777e2aa295069, type: 3}
+  voMatchStartIntro: {fileID: 8300000, guid: b419e427824e59f468fff018f5b352fa, type: 3}
+  uiButtonHover: {fileID: 8300000, guid: eecaa5f36ffd8d2418c3caca0785f815, type: 3}
+  uiButtonClick: {fileID: 8300000, guid: 9a36fb044f680544db24aa96c53d52ef, type: 3}
+  uiRoomCreation: {fileID: 8300000, guid: bb3b5d98f8b2d4b40a5eeea859ac1109, type: 3}
+  uiPanelOpen: {fileID: 8300000, guid: e04e81330b8138a47a69ad3eaff35598, type: 3}
+  uiPanelClose: {fileID: 8300000, guid: d1eac0fe5d73e404a8b7a9ccc41b5ecf, type: 3}

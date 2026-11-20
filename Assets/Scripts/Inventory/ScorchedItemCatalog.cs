@@ -66,6 +66,48 @@ namespace Scorched.Inventory
                    id == ItemId.AK47_Bolt;
         }
 
+        public static bool IsAttachment(ItemId id)
+        {
+            return TryGetAttachmentSlotAndTier(id, out _, out _);
+        }
+
+        public static bool TryGetAttachmentSlotAndTier(ItemId id, out ItemCategory slot, out ItemGrade tier)
+        {
+            switch (id)
+            {
+                case ItemId.Scope_Poor: slot = ItemCategory.Scope; tier = ItemGrade.Poor; return true;
+                case ItemId.Scope_Good: slot = ItemCategory.Scope; tier = ItemGrade.Good; return true;
+                case ItemId.Scope_Great: slot = ItemCategory.Scope; tier = ItemGrade.Great; return true;
+                case ItemId.Stabilizer_Poor: slot = ItemCategory.Stabilizer; tier = ItemGrade.Poor; return true;
+                case ItemId.Stabilizer_Good: slot = ItemCategory.Stabilizer; tier = ItemGrade.Good; return true;
+                case ItemId.Stabilizer_Great: slot = ItemCategory.Stabilizer; tier = ItemGrade.Great; return true;
+                case ItemId.Magazine_Poor: slot = ItemCategory.Magazine; tier = ItemGrade.Poor; return true;
+                case ItemId.Magazine_Good: slot = ItemCategory.Magazine; tier = ItemGrade.Good; return true;
+                case ItemId.Magazine_Great: slot = ItemCategory.Magazine; tier = ItemGrade.Great; return true;
+                default:
+                    slot = ItemCategory.Water;
+                    tier = ItemGrade.None;
+                    return false;
+            }
+        }
+
+        public static ItemId GetAttachmentItemId(ItemCategory slot, ItemGrade tier)
+        {
+            return (slot, tier) switch
+            {
+                (ItemCategory.Scope, ItemGrade.Poor) => ItemId.Scope_Poor,
+                (ItemCategory.Scope, ItemGrade.Good) => ItemId.Scope_Good,
+                (ItemCategory.Scope, ItemGrade.Great) => ItemId.Scope_Great,
+                (ItemCategory.Stabilizer, ItemGrade.Poor) => ItemId.Stabilizer_Poor,
+                (ItemCategory.Stabilizer, ItemGrade.Good) => ItemId.Stabilizer_Good,
+                (ItemCategory.Stabilizer, ItemGrade.Great) => ItemId.Stabilizer_Great,
+                (ItemCategory.Magazine, ItemGrade.Poor) => ItemId.Magazine_Poor,
+                (ItemCategory.Magazine, ItemGrade.Good) => ItemId.Magazine_Good,
+                (ItemCategory.Magazine, ItemGrade.Great) => ItemId.Magazine_Great,
+                _ => ItemId.None
+            };
+        }
+
         public static bool CanSynthesizeUpgrade(ItemId inputId, out ItemId resultId)
         {
             var inst = Instance;
@@ -87,6 +129,12 @@ namespace Scorched.Inventory
                 ItemId.Food_Good => ItemId.Food_Great,
                 ItemId.Bandage_Poor => ItemId.Bandage_Good,
                 ItemId.Bandage_Good => ItemId.Bandage_Great,
+                ItemId.Scope_Poor => ItemId.Scope_Good,
+                ItemId.Scope_Good => ItemId.Scope_Great,
+                ItemId.Stabilizer_Poor => ItemId.Stabilizer_Good,
+                ItemId.Stabilizer_Good => ItemId.Stabilizer_Great,
+                ItemId.Magazine_Poor => ItemId.Magazine_Good,
+                ItemId.Magazine_Good => ItemId.Magazine_Great,
                 _ => ItemId.None
             };
             return resultId != ItemId.None;
