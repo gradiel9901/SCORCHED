@@ -41,6 +41,6 @@ Material:
     - _FogColor: {r: 0.88, g: 0.68, b: 0.44, a: 1}
     - _FogSunColor: {r: 1, g: 0.88, b: 0.6, a: 1}
     - _GodRayColor: {r: 1, g: 0.88, b: 0.62, a: 1}
-    - _WindOffset: {r: 16.688679, g: 2.7814527, b: 8.344339, a: 0}
+    - _WindOffset: {r: 0, g: 0, b: 0, a: 0}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

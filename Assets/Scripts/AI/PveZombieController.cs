@@ -19,7 +19,9 @@ namespace Scorched.AI
         Staggered = 6,
         Dead = 7,
         Climbing = 8,
-        Vaulting = 9
+        Vaulting = 9,
+        CrawlUnderTable = 10,
+        DragPlayerOut = 11
     }
 
     /// <summary>
@@ -46,6 +48,8 @@ namespace Scorched.AI
         private const string AnimStateDeath = "Zombie Death";
         private const string AnimStateClimb = "Zombie Climb";
         private const string AnimStateVault = "Zombie Vault";
+        private const string AnimStateCrawlAllFours = "Zombie CrawlAllFours";
+        private const string AnimStateDragOut = "Zombie DragOut";
         private const string AnimStateUpperEmpty = "Empty";
 
         private const float AnimNaturalWalkSpeed = 0.337f; // Measured foot-stance velocity of Walking.fbx at 1.0x
@@ -152,6 +156,18 @@ namespace Scorched.AI
         private Quaternion _traversalFacingRot;
         private float _traversalProbeTimer = 0f;
         private float _verticalVelocity = 0f;
+
+        // PVE Table-Hide Detection Grace Window & All-Fours Under-Table Drag-Out
+        private const float DetectionGraceDuration = 2.25f;
+        private PlayerHealthController _detectingTarget;
+        private float _detectionGraceTimer = 0f;
+        private PveHideableTable _dragTableTarget;
+        private PlayerHealthController _dragVictim;
+        private float _dragElapsed = 0f;
+        private Vector3 _dragZombieStartPos;
+        private Vector3 _dragZombieEndPos;
+
+        public bool IsAlive => CurrentState != ZombieBehaviorState.Dead;
 
         private static AudioClip s_fallbackScreamClip;
         private static AudioClip s_fallbackAttackClip;
@@ -352,6 +368,12 @@ namespace Scorched.AI
                 case ZombieBehaviorState.Vaulting:
                     TickVaulting(dt);
                     break;
+                case ZombieBehaviorState.CrawlUnderTable:
+                    TickCrawlUnderTable(dt);
+                    break;
+                case ZombieBehaviorState.DragPlayerOut:
+                    TickDragPlayerOut(dt);
+                    break;
                 case ZombieBehaviorState.Staggered:
                     _stateTimer -= dt;
                     if (_stateTimer <= 0f)
@@ -367,6 +389,39 @@ namespace Scorched.AI
             bool frozenNomadsActive = Scorched.Survival.ScorchedMatchModifierManager.IsModifierActive(Scorched.Survival.MatchModifierId.FrozenNomads);
             bool deathSprintActive = Scorched.Survival.ScorchedMatchModifierManager.IsModifierActive(Scorched.Survival.MatchModifierId.Death);
 
+            // Handle active Detection Grace Window: gives the player a short window to hide under a table before endless chase locks on!
+            if (_detectingTarget != null)
+            {
+                if (!_detectingTarget.IsAlive)
+                {
+                    _detectingTarget = null;
+                    _detectionGraceTimer = 0f;
+                }
+                else
+                {
+                    var hideCtrl = _detectingTarget.GetComponent<PveTableHideController>();
+                    if (hideCtrl != null && hideCtrl.IsHidingUnderTable)
+                    {
+                        // Player managed to hide under a table before visual lock completed! Prowl near the table instead of chasing.
+                        _detectingTarget = null;
+                        _detectionGraceTimer = 0f;
+                    }
+                    else
+                    {
+                        _detectionGraceTimer -= dt;
+                        RotateToward(_detectingTarget.transform.position, dt, 9f);
+                        hideCtrl?.NotifyZombieDetectingPlayer(Mathf.Max(0f, _detectionGraceTimer));
+                        if (_detectionGraceTimer <= 0f)
+                        {
+                            PlayerHealthController locked = _detectingTarget;
+                            _detectingTarget = null;
+                            AlertAndChasePlayer(locked);
+                            return;
+                        }
+                    }
+                }
+            }
+
             // Continuously scan for nearby or visible living players (or ALL living players if FROZEN NOMADS is active!)
             _senseTimer -= dt;
             if (_senseTimer <= 0f)
@@ -375,8 +430,17 @@ namespace Scorched.AI
                 PlayerHealthController spotted = frozenNomadsActive ? FindNearestLivingPlayer() : FindVisibleOrClosePlayer();
                 if (spotted != null)
                 {
-                    AlertAndChasePlayer(spotted);
-                    return;
+                    if (frozenNomadsActive)
+                    {
+                        AlertAndChasePlayer(spotted);
+                        return;
+                    }
+                    if (_detectingTarget != spotted)
+                    {
+                        _detectingTarget = spotted;
+                        _detectionGraceTimer = DetectionGraceDuration;
+                        PlayVoiceVariant(_groanClips, _groanClip, 0.78f, 0.85f, 1.0f);
+                    }
                 }
             }
 
@@ -1053,6 +1117,164 @@ namespace Scorched.AI
             SetStateAuthoritative(_resumeStateAfterTraversal);
         }
 
+        /// <summary>
+        /// Triggered when a hiding player fails the breath-control skill check 3x (loud panicked breathing):
+        /// Zombie drops onto all fours, scrambles underneath the table, drags the player out, and alerts all nearby zombies!
+        /// </summary>
+        public void TriggerAllFoursUnderTableDragAuthoritative(PlayerHealthController victim, PveHideableTable table)
+        {
+            if (victim == null || !victim.IsAlive || CurrentState == ZombieBehaviorState.Dead) return;
+            if (IsSpawned && !IsServer)
+            {
+                TriggerAllFoursUnderTableDragServerRpc(victim.OwnerClientId);
+                return;
+            }
+            BeginCrawlUnderTableInternal(victim, table);
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void TriggerAllFoursUnderTableDragServerRpc(ulong victimClientId)
+        {
+            PlayerHealthController victim = FindPlayerByClientId(victimClientId);
+            if (victim == null || !victim.IsAlive || CurrentState == ZombieBehaviorState.Dead) return;
+            PveHideableTable table = PveHideableTable.FindTableOccupiedBy(victim)
+                ?? PveHideableTable.FindNearestAvailableTable(victim.transform.position, 3.5f, victim);
+            BeginCrawlUnderTableInternal(victim, table);
+        }
+
+        private void BeginCrawlUnderTableInternal(PlayerHealthController victim, PveHideableTable table)
+        {
+            _detectingTarget = null;
+            _detectionGraceTimer = 0f;
+            _chaseTarget = victim;
+            _dragVictim = victim;
+            _dragTableTarget = table;
+            _hasDoneAlertScream = true;
+
+            if (_agent != null && _agent.enabled)
+            {
+                if (_agent.isOnNavMesh) _agent.isStopped = true;
+                _agent.enabled = false;
+            }
+
+            PlayVoiceVariant(_screamClips, _screamClip, 0.96f, 0.90f, 1.06f);
+            SetStateAuthoritative(ZombieBehaviorState.CrawlUnderTable);
+        }
+
+        private void TickCrawlUnderTable(float dt)
+        {
+            if (_dragVictim == null || !_dragVictim.IsAlive)
+            {
+                FinishUnderTableSequenceAndChase(null);
+                return;
+            }
+
+            Vector3 targetPos = _dragTableTarget != null ? _dragTableTarget.WorldHidePosition : _dragVictim.transform.position;
+            targetPos.y = transform.position.y;
+            Vector3 toTarget = targetPos - transform.position;
+            float dist = toTarget.magnitude;
+
+            if (dist > 0.85f)
+            {
+                Vector3 dir = toTarget / Mathf.Max(0.001f, dist);
+                RotateToward(targetPos, dt, 18f);
+                transform.position += dir * (6.25f * dt);
+                return;
+            }
+
+            // Reached the hiding player underneath the table -> Begin Drag-Out & alert all nearby zombies!
+            _dragElapsed = 0f;
+            _dragZombieStartPos = transform.position;
+            Vector3 pullDir = _dragTableTarget != null ? _dragTableTarget.WorldExitForward : -transform.forward;
+            pullDir.y = 0f;
+            if (pullDir.sqrMagnitude < 0.01f) pullDir = Vector3.forward;
+            pullDir.Normalize();
+            _dragZombieEndPos = (_dragTableTarget != null ? _dragTableTarget.WorldDragOutPosition : transform.position + pullDir * 2.2f) + pullDir * 0.85f;
+            _dragZombieEndPos.y = transform.position.y;
+
+            // Force-drag the victim out from under the table on host & owner client
+            var hideCtrl = _dragVictim.GetComponent<PveTableHideController>();
+            hideCtrl?.BeginForcedDragOut(_dragTableTarget, 1.15f);
+            if (IsSpawned)
+            {
+                NotifyVictimDragOutClientRpc(_dragVictim.OwnerClientId, 1.15f);
+            }
+
+            // Alert ALL nearby zombies within 48m to chase this victim endlessly!
+            AlertAllNearbyZombiesToVictim(_dragVictim, 48.0f);
+
+            PlayVoiceVariant(_screamClips, _screamClip, 1.0f, 0.88f, 1.04f);
+            SetStateAuthoritative(ZombieBehaviorState.DragPlayerOut);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void NotifyVictimDragOutClientRpc(ulong victimClientId, float duration)
+        {
+            var victim = FindPlayerByClientId(victimClientId);
+            if (victim == null) return;
+            var hideCtrl = victim.GetComponent<PveTableHideController>();
+            if (hideCtrl != null && !hideCtrl.IsBeingDraggedOut)
+            {
+                hideCtrl.BeginForcedDragOut(hideCtrl.ActiveTable, duration);
+            }
+        }
+
+        private void TickDragPlayerOut(float dt)
+        {
+            _dragElapsed += dt;
+            float u = Mathf.Clamp01(_dragElapsed / 1.15f);
+            float ease = Mathf.SmoothStep(0f, 1f, u);
+            transform.position = Vector3.Lerp(_dragZombieStartPos, _dragZombieEndPos, ease);
+            if (_dragVictim != null)
+            {
+                RotateToward(_dragVictim.transform.position, dt, 16f);
+            }
+
+            if (u >= 1f)
+            {
+                PlayerHealthController v = _dragVictim;
+                FinishUnderTableSequenceAndChase(v);
+            }
+        }
+
+        private void FinishUnderTableSequenceAndChase(PlayerHealthController victim)
+        {
+            _dragVictim = null;
+            _dragTableTarget = null;
+            if (_agent != null && !_agent.enabled)
+            {
+                _agent.enabled = true;
+                if (NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 3.5f, NavMesh.AllAreas))
+                {
+                    _agent.Warp(hit.position);
+                }
+            }
+            if (victim != null && victim.IsAlive)
+            {
+                _chaseTarget = victim;
+                SetStateAuthoritative(ZombieBehaviorState.ChaseRun);
+            }
+            else
+            {
+                SetStateAuthoritative(ZombieBehaviorState.WalkToHangar);
+            }
+        }
+
+        private void AlertAllNearbyZombiesToVictim(PlayerHealthController victim, float radius)
+        {
+            if (victim == null || !victim.IsAlive) return;
+            float rSq = radius * radius;
+            for (int i = 0; i < ActiveZombies.Count; i++)
+            {
+                var z = ActiveZombies[i];
+                if (z == null || z == this || !z.IsAlive) continue;
+                if ((z.transform.position - victim.transform.position).sqrMagnitude <= rSq)
+                {
+                    z.AlertAndChasePlayer(victim);
+                }
+            }
+        }
+
         private void StopMoving()
         {
             if (_agent != null && _agent.enabled && _agent.isOnNavMesh)
@@ -1115,6 +1337,10 @@ namespace Scorched.AI
                 PlayerHealthController p = players[i];
                 if (p == null || !p.IsAlive) continue;
 
+                // Hidden players underneath a PveHideableTable cannot be spotted by normal LOS (must fail breath minigame 3x)
+                var hideCtrl = p.GetComponent<PveTableHideController>();
+                if (hideCtrl != null && hideCtrl.IsHidingUnderTable) continue;
+
                 Vector3 pEye = p.transform.position + Vector3.up * 1.45f;
                 Vector3 toP = pEye - eye;
                 float distSq = toP.sqrMagnitude;
@@ -1160,6 +1386,10 @@ namespace Scorched.AI
             {
                 PlayerHealthController p = players[i];
                 if (p == null || !p.IsAlive) continue;
+
+                // Hidden players underneath a PveHideableTable cannot be spotted by normal LOS (must fail breath minigame 3x)
+                var hideCtrl = p.GetComponent<PveTableHideController>();
+                if (hideCtrl != null && hideCtrl.IsHidingUnderTable) continue;
                 float sq = (p.transform.position - point).sqrMagnitude;
                 if (sq < bestSq)
                 {
@@ -1297,6 +1527,8 @@ namespace Scorched.AI
                 ZombieBehaviorState.GrabbingPlayer => AnimStateGrab,
                 ZombieBehaviorState.Climbing => AnimStateClimb,
                 ZombieBehaviorState.Vaulting => AnimStateVault,
+                ZombieBehaviorState.CrawlUnderTable => AnimStateCrawlAllFours,
+                ZombieBehaviorState.DragPlayerOut => AnimStateDragOut,
                 ZombieBehaviorState.Dead => AnimStateDeath,
                 _ => AnimStateIdle
             };

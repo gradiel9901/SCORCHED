@@ -36,7 +36,7 @@ Material:
     - _CloudDensity: 1.55
     - _CloudDetailScale: 0.000095
     - _CloudScale: 0.000035
-    - _CloudWindPhase: 1788.8684
+    - _CloudWindPhase: 120
     - _CloudWindSpeed: 18
     - _HeatwaveSurge: 0
     - _MieG: 0.78

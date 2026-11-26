@@ -116,6 +116,12 @@ namespace Scorched.Audio
         public AudioClip ambUnderFloodLoop;
         public AudioClip mainMenuBgMusic;
         public AudioClip voMatchStartIntro;
+        public AudioClip voDroughtMale;
+        public AudioClip voDroughtFemale;
+        public AudioClip voMonsoonMale;
+        public AudioClip voMonsoonFemale;
+        public AudioClip voPveMale;
+        public AudioClip voPveFemale;
 
         [Header("Main Menu & Modal UI SFX")]
         public AudioClip uiButtonHover;
@@ -206,6 +212,12 @@ namespace Scorched.Audio
             RegisterClip("amb_under_flood_loop", ambUnderFloodLoop);
             RegisterClip("sfx_mainmenu_bg", mainMenuBgMusic);
             RegisterClip("vo_match_start_intro", voMatchStartIntro);
+            RegisterClip("vo_drought_male", voDroughtMale);
+            RegisterClip("vo_drought_female", voDroughtFemale);
+            RegisterClip("vo_monsoon_male", voMonsoonMale);
+            RegisterClip("vo_monsoon_female", voMonsoonFemale);
+            RegisterClip("vo_pve_male", voPveMale);
+            RegisterClip("vo_pve_female", voPveFemale);
             RegisterClip("sfx_ui_button_hover", uiButtonHover);
             RegisterClip("sfx_ui_button_click", uiButtonClick);
             RegisterClip("sfx_ui_room_creation", uiRoomCreation);

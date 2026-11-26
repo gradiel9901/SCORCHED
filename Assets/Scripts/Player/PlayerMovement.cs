@@ -1629,6 +1629,42 @@ namespace Scorched.Player
                 return;
             }
 
+            // While grabbed by a zombie, lock out manual mouse look and focus the camera directly onto the grabbing zombie's face!
+            if (_healthController != null && _healthController.IsGrabbedByZombie)
+            {
+                Transform grabber = _healthController.FindActiveGrabbingZombieTransform();
+                if (grabber != null)
+                {
+                    Vector3 eyePos = _cameraTransform != null ? _cameraTransform.position : (transform.position + Vector3.up * 1.55f);
+                    Vector3 zombieFace = grabber.position + Vector3.up * 1.46f;
+                    Vector3 toFace = zombieFace - eyePos;
+
+                    Vector3 flatDir = new Vector3(toFace.x, 0f, toFace.z);
+                    if (flatDir.sqrMagnitude > 0.001f)
+                    {
+                        Quaternion targetBodyRot = Quaternion.LookRotation(flatDir.normalized, Vector3.up);
+                        transform.rotation = Quaternion.Slerp(transform.rotation, targetBodyRot, Mathf.Clamp01(Time.deltaTime * 14f));
+                    }
+
+                    float horizDist = Mathf.Max(0.15f, flatDir.magnitude);
+                    float targetPitch = -Mathf.Atan2(toFace.y, horizDist) * Mathf.Rad2Deg;
+                    // Subtle struggle tremor while pinned
+                    float struggleJitter = Mathf.Sin(Time.time * 24f) * 1.2f;
+                    _cameraPitch = Mathf.Lerp(_cameraPitch, Mathf.Clamp(targetPitch + struggleJitter, _minPitchAngle, _maxPitchAngle), Mathf.Clamp01(Time.deltaTime * 14f));
+
+                    if (_cameraTransform != null)
+                    {
+                        _cameraTransform.localRotation = Quaternion.Euler(_cameraPitch, 0f, 0f);
+                    }
+                    if (IsSpawned)
+                    {
+                        _networkAimYaw.Value = transform.eulerAngles.y;
+                        _networkAimPitch.Value = _cameraPitch;
+                    }
+                }
+                return;
+            }
+
             var mouse = Mouse.current ?? InputSystem.GetDevice<Mouse>();
             if (mouse == null)
             {
@@ -1714,10 +1750,20 @@ namespace Scorched.Player
             bool isSprintHeld = false;
             bool isCrouchHeld = isDowned;
             bool isJumpPressed = false;
+            var tableHide = GetComponent<PveTableHideController>();
+            if (tableHide == null)
+            {
+                tableHide = gameObject.AddComponent<PveTableHideController>();
+            }
+            bool isTableHidingOrDragged = tableHide.IsHidingUnderTable || tableHide.IsBeingDraggedOut;
+            if (tableHide.IsHidingUnderTable)
+            {
+                isCrouchHeld = true;
+            }
             bool isModifierFrozen = Scorched.Inventory.ScorchedInputGates.IsModifierRevealFrozen
                                     || Scorched.Survival.ScorchedMatchModifierManager.IsRevealFreezeActive;
 
-            if (keyboard != null && !Scorched.Inventory.ScorchedInputGates.IsMatchEnded && !isModifierFrozen && !isGrabbed)
+            if (keyboard != null && !Scorched.Inventory.ScorchedInputGates.IsMatchEnded && !isModifierFrozen && !isGrabbed && !isTableHidingOrDragged)
             {
                 // Move Forward (rebindable + UpArrow alt)
                 if (Scorched.Settings.ScorchedSettingsManager.IsActionPressed(keyboard, Scorched.Settings.ScorchedKeyAction.MoveForward) || keyboard.upArrowKey.isPressed)
@@ -1864,8 +1910,13 @@ namespace Scorched.Player
 
             // Calculate horizontal motion in world space with sluggish water-drag momentum interpolation
             Vector3 moveDirection = (transform.right * moveInput.x + transform.forward * moveInput.y).normalized;
-            Vector3 targetHorizVel = isMoving ? moveDirection * currentSpeed : Vector3.zero;
-            if (!isDowned && _currentWaterDepth > 0.08f)
+            Vector3 targetHorizVel = (isMoving && !isGrabbed && !isTableHidingOrDragged) ? moveDirection * currentSpeed : Vector3.zero;
+            if (isGrabbed || isTableHidingOrDragged)
+            {
+                _smoothedHorizontalVelocity = Vector3.zero;
+                _airborneVelocity = Vector3.zero;
+            }
+            else if (!isDowned && _currentWaterDepth > 0.08f)
             {
                 float rate = isMoving ? wadeAccel : wadeDecel;
                 _smoothedHorizontalVelocity = Vector3.Lerp(_smoothedHorizontalVelocity, targetHorizVel, Mathf.Clamp01(Time.deltaTime * rate));
@@ -2132,7 +2183,11 @@ namespace Scorched.Player
                 return;
             }
 
-            // Lock out firing if match is in pre-combat lockout (e.g. waiting for equal teams)
+            // Lock out firing if match is in pre-combat lockout or if player cannot perform combat actions (e.g., grabbed by zombie or dead)
+            if (_healthController != null && !_healthController.CanPerformCombatActions)
+            {
+                return;
+            }
             if (Scorched.Combat.NetworkMatchManager.Instance != null && !Scorched.Combat.NetworkMatchManager.Instance.IsCombatActive)
             {
                 return;

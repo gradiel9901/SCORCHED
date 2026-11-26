@@ -225,6 +225,10 @@ namespace Scorched.Backend
 
         // Multiplayer Netcode ClientId -> Cloud Summary lookup for TAB Scoreboard & Staging Room
         private readonly Dictionary<ulong, LeaderboardCloudEntry> _connectedPlayerProfiles = new Dictionary<ulong, LeaderboardCloudEntry>();
+        private readonly List<LeaderboardCloudEntry> _cachedGlobalLeaderboard = new List<LeaderboardCloudEntry>();
+        private bool _isFetchingGlobalLeaderboard;
+        public IReadOnlyList<LeaderboardCloudEntry> CachedGlobalLeaderboard => _cachedGlobalLeaderboard;
+        public bool IsFetchingGlobalLeaderboard => _isFetchingGlobalLeaderboard;
 
         public PlayerCloudProfile CurrentProfile => _currentProfile;
         public bool IsSignedIn => _currentProfile != null && !string.IsNullOrEmpty(_currentProfile.uid);
@@ -431,6 +435,206 @@ namespace Scorched.Backend
             statusMessage = $"CALLSIGN UPDATED: {clean.ToUpperInvariant()}";
             OnProgressionToast?.Invoke(statusMessage);
             return true;
+        }
+
+        /// <summary>
+        /// Normalizes a callsign/name for case- and separator-insensitive duplicate detection
+        /// (e.g. "JM", "jm", "J M", "J_M" all normalize to "jm").
+        /// </summary>
+        public static string NormalizeCallsignKey(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            var sb = new StringBuilder(raw.Length);
+            for (int i = 0; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if (char.IsLetterOrDigit(c))
+                {
+                    sb.Append(char.ToLowerInvariant(c));
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Checks Firebase (/leaderboard.json and /users.json) for duplicate callsigns/names across all
+        /// other accounts before accepting and saving the player's callsign.
+        /// </summary>
+        public void SetCustomCallsignValidatedAsync(string rawCallsign, Action<bool, string> onComplete)
+        {
+            string clean = SanitizeCallsign(rawCallsign);
+            if (string.IsNullOrWhiteSpace(clean) || clean.Length < 2 || IsPlaceholderCallsign(clean))
+            {
+                onComplete?.Invoke(false, "CALLSIGN MUST BE AT LEAST 2 CHARACTERS");
+                return;
+            }
+
+            StartCoroutine(ValidateAndSetCallsignRoutine(clean, onComplete));
+        }
+
+        private IEnumerator ValidateAndSetCallsignRoutine(string cleanCallsign, Action<bool, string> onComplete)
+        {
+            bool taken = false;
+            string takenReason = null;
+            string currentUid = _currentProfile != null ? (_currentProfile.uid ?? "") : "";
+            string currentEmail = _currentProfile != null ? (_currentProfile.googleEmail ?? "") : "";
+
+            yield return CheckCallsignTakenInCloudRoutine(cleanCallsign, currentUid, currentEmail, (isTaken, conflictName) =>
+            {
+                taken = isTaken;
+                takenReason = conflictName;
+            });
+
+            if (taken)
+            {
+                string msg = $"CALLSIGN '{cleanCallsign.ToUpperInvariant()}' IS ALREADY TAKEN! CHOOSE ANOTHER.";
+                onComplete?.Invoke(false, msg);
+                yield break;
+            }
+
+            bool ok = SetCustomCallsign(cleanCallsign, out string statusMsg);
+            onComplete?.Invoke(ok, statusMsg);
+        }
+
+        private IEnumerator CheckCallsignTakenInCloudRoutine(string candidateCallsign, string currentUid, string currentEmail, Action<bool, string> onResult)
+        {
+            string candidateKey = NormalizeCallsignKey(candidateCallsign);
+            if (string.IsNullOrEmpty(candidateKey) || string.IsNullOrWhiteSpace(_firebaseDatabaseUrl))
+            {
+                onResult?.Invoke(false, null);
+                yield break;
+            }
+
+            bool isTaken = false;
+            string conflictingName = null;
+
+            // 1) Check live /leaderboard.json
+            string lbUrl = BuildDatabaseUrl("/leaderboard.json");
+            using (var lbReq = UnityWebRequest.Get(lbUrl))
+            {
+                lbReq.timeout = 8;
+                yield return lbReq.SendWebRequest();
+
+                if (lbReq.result == UnityWebRequest.Result.Success &&
+                    !string.IsNullOrWhiteSpace(lbReq.downloadHandler.text) &&
+                    lbReq.downloadHandler.text.Trim() != "null")
+                {
+                    var entries = ParseLeaderboardDictionaryJson(lbReq.downloadHandler.text);
+                    for (int i = 0; i < entries.Count; i++)
+                    {
+                        var e = entries[i];
+                        if (e == null || string.IsNullOrWhiteSpace(e.displayName)) continue;
+                        if (!string.IsNullOrEmpty(currentUid) && string.Equals(e.uid, currentUid, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (string.Equals(NormalizeCallsignKey(e.displayName), candidateKey, StringComparison.Ordinal))
+                        {
+                            isTaken = true;
+                            conflictingName = e.displayName;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // 2) Also check /users.json so even newly registered accounts not yet on the leaderboard cannot be duplicated
+            if (!isTaken)
+            {
+                string usersUrl = BuildDatabaseUrl("/users.json");
+                using (var usersReq = UnityWebRequest.Get(usersUrl))
+                {
+                    usersReq.timeout = 8;
+                    yield return usersReq.SendWebRequest();
+
+                    if (usersReq.result == UnityWebRequest.Result.Success &&
+                        !string.IsNullOrWhiteSpace(usersReq.downloadHandler.text) &&
+                        usersReq.downloadHandler.text.Trim() != "null")
+                    {
+                        var profiles = ParseUserProfilesDictionaryJson(usersReq.downloadHandler.text);
+                        for (int i = 0; i < profiles.Count; i++)
+                        {
+                            var p = profiles[i];
+                            if (p == null || string.IsNullOrWhiteSpace(p.displayName) || IsPlaceholderCallsign(p.displayName)) continue;
+                            if (!string.IsNullOrEmpty(currentUid) && string.Equals(p.uid, currentUid, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!string.IsNullOrEmpty(currentEmail) && !string.IsNullOrEmpty(p.googleEmail) &&
+                                string.Equals(p.googleEmail.Trim(), currentEmail.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+
+                            if (string.Equals(NormalizeCallsignKey(p.displayName), candidateKey, StringComparison.Ordinal))
+                            {
+                                isTaken = true;
+                                conflictingName = p.displayName;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            onResult?.Invoke(isTaken, conflictingName);
+        }
+
+        private static List<PlayerCloudProfile> ParseUserProfilesDictionaryJson(string json)
+        {
+            var results = new List<PlayerCloudProfile>();
+            if (string.IsNullOrEmpty(json)) return results;
+
+            int depth = 0;
+            int objStart = -1;
+            bool inQuotes = false;
+            bool escaped = false;
+
+            for (int i = 0; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (escaped) { escaped = false; continue; }
+                if (c == '\\') { escaped = true; continue; }
+                if (c == '"') { inQuotes = !inQuotes; continue; }
+                if (inQuotes) continue;
+
+                if (c == '{')
+                {
+                    depth++;
+                    if (depth == 2) objStart = i;
+                }
+                else if (c == '}')
+                {
+                    if (depth == 2 && objStart >= 0)
+                    {
+                        string slice = json.Substring(objStart, i - objStart + 1);
+                        try
+                        {
+                            var profile = JsonUtility.FromJson<PlayerCloudProfile>(slice);
+                            if (profile != null && (!string.IsNullOrWhiteSpace(profile.uid) || !string.IsNullOrWhiteSpace(profile.googleEmail)))
+                            {
+                                results.Add(profile);
+                            }
+                        }
+                        catch { }
+                        objStart = -1;
+                    }
+                    depth--;
+                }
+            }
+
+            return results;
+        }
+
+        private IEnumerator DeleteLegacyDuplicateNodesRoutine(string obsoleteUid)
+        {
+            if (string.IsNullOrWhiteSpace(obsoleteUid) || string.IsNullOrWhiteSpace(_firebaseDatabaseUrl))
+            {
+                yield break;
+            }
+
+            using (var delUser = UnityWebRequest.Delete(BuildDatabaseUrl($"/users/{obsoleteUid}.json")))
+            {
+                delUser.timeout = 6;
+                yield return delUser.SendWebRequest();
+            }
+
+            using (var delLb = UnityWebRequest.Delete(BuildDatabaseUrl($"/leaderboard/{obsoleteUid}.json")))
+            {
+                delLb.timeout = 6;
+                yield return delLb.SendWebRequest();
+            }
         }
 
         /// <summary>
@@ -838,6 +1042,44 @@ button:hover{background:#5294ff}</style></head>
                             if (found != null)
                             {
                                 migratedFromLegacy = true;
+                                yield return DeleteLegacyDuplicateNodesRoutine(legacyUid);
+                            }
+                        }
+                    }
+                }
+
+                // Duplicate-email defense: scan /users.json for any existing account registered with the same email under another UID
+                if (found == null && !string.IsNullOrWhiteSpace(googleEmail))
+                {
+                    string allUsersUrl = BuildDatabaseUrl("/users.json");
+                    using (var allReq = UnityWebRequest.Get(allUsersUrl))
+                    {
+                        allReq.timeout = 8;
+                        yield return allReq.SendWebRequest();
+
+                        if (allReq.result == UnityWebRequest.Result.Success &&
+                            !string.IsNullOrWhiteSpace(allReq.downloadHandler.text) &&
+                            allReq.downloadHandler.text.Trim() != "null")
+                        {
+                            var allProfiles = ParseUserProfilesDictionaryJson(allReq.downloadHandler.text);
+                            for (int i = 0; i < allProfiles.Count; i++)
+                            {
+                                var p = allProfiles[i];
+                                if (p == null || string.IsNullOrWhiteSpace(p.googleEmail)) continue;
+                                if (string.Equals(p.googleEmail.Trim(), googleEmail.Trim(), StringComparison.OrdinalIgnoreCase))
+                                {
+                                    string oldUid = p.uid;
+                                    p.uid = targetUid;
+                                    p.googleEmail = googleEmail.Trim().ToLowerInvariant();
+                                    p.isGuestAccount = false;
+                                    found = NormalizeProfile(p);
+                                    migratedFromLegacy = true;
+                                    if (!string.IsNullOrWhiteSpace(oldUid) && !string.Equals(oldUid, targetUid, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        yield return DeleteLegacyDuplicateNodesRoutine(oldUid);
+                                    }
+                                    break;
+                                }
                             }
                         }
                     }
@@ -935,13 +1177,29 @@ button:hover{background:#5294ff}</style></head>
 
             if (guestAlreadyHasName)
             {
-                // Always keep the named Guest's Callsign without asking again!
-                _currentProfile.hasCreatedCustomCallsign = true;
+                // Verify the guest's local callsign is not already claimed by another Firebase account
+                bool nameTaken = false;
+                yield return CheckCallsignTakenInCloudRoutine(_currentProfile.displayName, targetUid, googleEmail, (taken, _) => nameTaken = taken);
+                if (nameTaken)
+                {
+                    _currentProfile.displayName = "NEW OPERATIVE";
+                    _currentProfile.hasCreatedCustomCallsign = false;
+                    OnProgressionToast?.Invoke("YOUR GUEST CALLSIGN IS ALREADY TAKEN — PLEASE CHOOSE A NEW ONE.");
+                }
+                else
+                {
+                    _currentProfile.hasCreatedCustomCallsign = true;
+                }
             }
             else if (!IsPlaceholderCallsign(optionalCallsign))
             {
-                _currentProfile.displayName = optionalCallsign;
-                _currentProfile.hasCreatedCustomCallsign = true;
+                bool nameTaken = false;
+                yield return CheckCallsignTakenInCloudRoutine(optionalCallsign, targetUid, googleEmail, (taken, _) => nameTaken = taken);
+                if (!nameTaken)
+                {
+                    _currentProfile.displayName = optionalCallsign;
+                    _currentProfile.hasCreatedCustomCallsign = true;
+                }
             }
 
             NormalizeProfile(_currentProfile);
@@ -1196,23 +1454,193 @@ button:hover{background:#5294ff}</style></head>
                     }
                 }
 
-                // Also update global /leaderboard/{uid}.json entry
-                var lbEntry = BuildLeaderboardEntryFromCurrent();
-                string lbUrl = BuildDatabaseUrl($"/leaderboard/{expectedUid}.json");
-                string lbJson = JsonUtility.ToJson(lbEntry);
-                using (var lbReq = new UnityWebRequest(lbUrl, "PUT"))
+                // Also update global /leaderboard/{uid}.json entry ONLY for verified non-guest accounts with a real custom callsign
+                bool eligibleForLeaderboard = !snapshot.isGuestAccount
+                    && !string.IsNullOrWhiteSpace(snapshot.googleEmail)
+                    && snapshot.hasCreatedCustomCallsign
+                    && !IsPlaceholderCallsign(snapshot.displayName);
+
+                if (eligibleForLeaderboard)
                 {
-                    byte[] raw = Encoding.UTF8.GetBytes(lbJson);
-                    lbReq.uploadHandler = new UploadHandlerRaw(raw);
-                    lbReq.downloadHandler = new DownloadHandlerBuffer();
-                    lbReq.SetRequestHeader("Content-Type", "application/json");
-                    lbReq.timeout = 6;
-                    yield return lbReq.SendWebRequest();
+                    var lbEntry = BuildLeaderboardEntryFromCurrent();
+                    string lbUrl = BuildDatabaseUrl($"/leaderboard/{expectedUid}.json");
+                    string lbJson = JsonUtility.ToJson(lbEntry);
+                    using (var lbReq = new UnityWebRequest(lbUrl, "PUT"))
+                    {
+                        byte[] raw = Encoding.UTF8.GetBytes(lbJson);
+                        lbReq.uploadHandler = new UploadHandlerRaw(raw);
+                        lbReq.downloadHandler = new DownloadHandlerBuffer();
+                        lbReq.SetRequestHeader("Content-Type", "application/json");
+                        lbReq.timeout = 6;
+                        yield return lbReq.SendWebRequest();
+                    }
                 }
 
                 _isCloudSyncing = false;
             }
             while (_hasPendingCloudPush && CanSyncCurrentProfileToCloud());
+        }
+
+        public void FetchGlobalLeaderboard(Action<List<LeaderboardCloudEntry>, bool> onComplete)
+        {
+            StartCoroutine(FetchGlobalLeaderboardRoutine(onComplete));
+        }
+
+        private static bool IsBetterLeaderboardEntry(LeaderboardCloudEntry candidate, LeaderboardCloudEntry existing)
+        {
+            if (existing == null) return true;
+            if (candidate == null) return false;
+            int cmp = candidate.rankPoints.CompareTo(existing.rankPoints);
+            if (cmp != 0) return cmp > 0;
+            cmp = candidate.matchesWon.CompareTo(existing.matchesWon);
+            if (cmp != 0) return cmp > 0;
+            cmp = candidate.totalKills.CompareTo(existing.totalKills);
+            if (cmp != 0) return cmp > 0;
+            cmp = candidate.level.CompareTo(existing.level);
+            if (cmp != 0) return cmp > 0;
+            return candidate.updatedTimestamp > existing.updatedTimestamp;
+        }
+
+        private IEnumerator FetchGlobalLeaderboardRoutine(Action<List<LeaderboardCloudEntry>, bool> onComplete)
+        {
+            _isFetchingGlobalLeaderboard = true;
+            var results = new List<LeaderboardCloudEntry>();
+            bool cloudOk = false;
+
+            string url = BuildDatabaseUrl("/leaderboard.json");
+            using (var req = UnityWebRequest.Get(url))
+            {
+                req.timeout = 8;
+                yield return req.SendWebRequest();
+
+                if (req.result == UnityWebRequest.Result.Success &&
+                    !string.IsNullOrEmpty(req.downloadHandler.text) &&
+                    req.downloadHandler.text != "null")
+                {
+                    results = ParseLeaderboardDictionaryJson(req.downloadHandler.text);
+                    cloudOk = true;
+                }
+            }
+
+            // Merge/ensure the signed-in Google account's freshest local stats are reflected cleanly
+            if (IsGoogleSignedIn && _currentProfile != null &&
+                !string.IsNullOrEmpty(_currentProfile.uid) &&
+                _currentProfile.hasCreatedCustomCallsign &&
+                !IsPlaceholderCallsign(_currentProfile.displayName))
+            {
+                var selfEntry = BuildLeaderboardEntryFromCurrent();
+                int idx = results.FindIndex(e => e != null && string.Equals(e.uid, selfEntry.uid, StringComparison.OrdinalIgnoreCase));
+                if (idx >= 0)
+                {
+                    if (selfEntry.updatedTimestamp >= results[idx].updatedTimestamp ||
+                        selfEntry.rankPoints > results[idx].rankPoints ||
+                        selfEntry.matchesWon > results[idx].matchesWon)
+                    {
+                        results[idx] = selfEntry;
+                    }
+                }
+                else if (cloudOk)
+                {
+                    results.Add(selfEntry);
+                }
+            }
+
+            // Defense-in-depth: strip guest/placeholder accounts and deduplicate by UID and normalized callsign
+            var byUid = new Dictionary<string, LeaderboardCloudEntry>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < results.Count; i++)
+            {
+                var e = results[i];
+                if (e == null || string.IsNullOrWhiteSpace(e.uid) || string.IsNullOrWhiteSpace(e.displayName)) continue;
+                if (e.uid.StartsWith("guest_", StringComparison.OrdinalIgnoreCase)) continue;
+                if (IsPlaceholderCallsign(e.displayName)) continue;
+
+                e.rankTitle = ComputeRankTitle(e.rankPoints);
+                if (e.level < 1) e.level = 1;
+
+                if (!byUid.TryGetValue(e.uid, out var prevUid) || IsBetterLeaderboardEntry(e, prevUid))
+                {
+                    byUid[e.uid] = e;
+                }
+            }
+
+            var byCallsign = new Dictionary<string, LeaderboardCloudEntry>(StringComparer.Ordinal);
+            foreach (var e in byUid.Values)
+            {
+                string key = NormalizeCallsignKey(e.displayName);
+                if (string.IsNullOrEmpty(key)) continue;
+                if (!byCallsign.TryGetValue(key, out var prevName) || IsBetterLeaderboardEntry(e, prevName))
+                {
+                    byCallsign[key] = e;
+                }
+            }
+
+            results = new List<LeaderboardCloudEntry>(byCallsign.Values);
+
+            results.Sort((a, b) =>
+            {
+                int cmp = b.rankPoints.CompareTo(a.rankPoints);
+                if (cmp != 0) return cmp;
+                cmp = b.matchesWon.CompareTo(a.matchesWon);
+                if (cmp != 0) return cmp;
+                cmp = b.totalKills.CompareTo(a.totalKills);
+                if (cmp != 0) return cmp;
+                return b.level.CompareTo(a.level);
+            });
+
+            if (cloudOk)
+            {
+                _cachedGlobalLeaderboard.Clear();
+                _cachedGlobalLeaderboard.AddRange(results);
+            }
+
+            _isFetchingGlobalLeaderboard = false;
+            onComplete?.Invoke(new List<LeaderboardCloudEntry>(cloudOk ? _cachedGlobalLeaderboard : results), cloudOk);
+        }
+
+        public static List<LeaderboardCloudEntry> ParseLeaderboardDictionaryJson(string json)
+        {
+            var results = new List<LeaderboardCloudEntry>();
+            if (string.IsNullOrEmpty(json)) return results;
+
+            int depth = 0;
+            int objStart = -1;
+            bool inQuotes = false;
+            bool escaped = false;
+
+            for (int i = 0; i < json.Length; i++)
+            {
+                char c = json[i];
+                if (escaped) { escaped = false; continue; }
+                if (c == '\\') { escaped = true; continue; }
+                if (c == '"') { inQuotes = !inQuotes; continue; }
+                if (inQuotes) continue;
+
+                if (c == '{')
+                {
+                    depth++;
+                    if (depth == 2) objStart = i;
+                }
+                else if (c == '}')
+                {
+                    if (depth == 2 && objStart >= 0)
+                    {
+                        string slice = json.Substring(objStart, i - objStart + 1);
+                        try
+                        {
+                            var entry = JsonUtility.FromJson<LeaderboardCloudEntry>(slice);
+                            if (entry != null && !string.IsNullOrWhiteSpace(entry.displayName))
+                            {
+                                results.Add(entry);
+                            }
+                        }
+                        catch { }
+                        objStart = -1;
+                    }
+                    depth--;
+                }
+            }
+
+            return results;
         }
 
         private string BuildDatabaseUrl(string path)
@@ -1228,8 +1656,8 @@ button:hover{background:#5294ff}</style></head>
 
         public const int MaxMatchPlacementXp = 100;
         public const int MinMatchPlacementXp = 20;
-        public const int RequiredDroughtMatchesForMonsoon = 5;
-        public const int RequiredMonsoonMatchesForPve = 1;
+        public const int RequiredDroughtMatchesForMonsoon = 0;
+        public const int RequiredMonsoonMatchesForPve = 0;
         private static readonly int[] PlacementRpRewards = { 35, 25, 18, 12, 8, 5, 3, 2 };
 
         public int DroughtMatchesCompleted => _currentProfile != null ? Mathf.Max(0, _currentProfile.droughtMatchesCompleted) : 0;
@@ -1238,8 +1666,9 @@ button:hover{background:#5294ff}</style></head>
         public int TotalFinishedMatchesCompleted => DroughtMatchesCompleted + MonsoonMatchesCompleted + PveMatchesCompleted;
         public bool ShouldShowOnboardingHelperTips => TotalFinishedMatchesCompleted < 5;
 
-        public bool IsMonsoonDelugeUnlocked() => DroughtMatchesCompleted >= RequiredDroughtMatchesForMonsoon;
-        public bool IsPveModeUnlocked() => IsMonsoonDelugeUnlocked() && MonsoonMatchesCompleted >= RequiredMonsoonMatchesForPve;
+        // All game modes (Solar Drought, Monsoon Deluge, Random Anomaly, PVE Hold the Line, Ranked FFA, Custom) are unlocked immediately for demonstration.
+        public bool IsMonsoonDelugeUnlocked() => true;
+        public bool IsPveModeUnlocked() => true;
 
         public string GetMonsoonLockRequirementText()
         {

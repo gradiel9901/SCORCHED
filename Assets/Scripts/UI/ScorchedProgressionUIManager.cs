@@ -2382,26 +2382,79 @@ namespace Scorched.UI
         #region 5. Competitive Faction Leaderboard Modal (/leaderboard.json)
         private void BuildLeaderboardModal()
         {
-            _leaderboardModal = CreateModalWindow("Modal_Leaderboard", new Vector2(980f, 580f),
+            _leaderboardModal = CreateModalWindow("Modal_Leaderboard", new Vector2(980f, 600f),
                 "// GLOBAL COMPETITIVE FACTION LEADERBOARD (FIREBASE LIVE)", out Transform contentRoot);
 
-            _leaderboardStatusText = CreateLabel("LbStatus", contentRoot, "LIVE FIREBASE REALTIME DATABASE RANKINGS (/leaderboard)",
+            _leaderboardStatusText = CreateLabel("LbStatus", contentRoot, "CONNECTING TO LIVE FIREBASE DATABASE (/leaderboard)...",
                 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.35f, 0.95f, 0.65f, 1f),
-                new Vector2(32f, -48f), new Vector2(760f, 22f), new Vector2(0f, 1f));
+                new Vector2(32f, -48f), new Vector2(760f, 24f), new Vector2(0f, 1f));
 
-            var rowsGo = CreateUIObject("LeaderboardRows", contentRoot);
+            var refreshBtn = CreateSkinnedButton("Btn_RefreshLeaderboard", contentRoot, "REFRESH", new Vector2(104f, 30f),
+                "ui_btn_clean_tactical", Color.white, () => RefreshLeaderboardModal());
+            var refRt = refreshBtn.GetComponent<RectTransform>();
+            refRt.anchorMin = new Vector2(1f, 1f);
+            refRt.anchorMax = new Vector2(1f, 1f);
+            refRt.pivot = new Vector2(1f, 1f);
+            refRt.anchoredPosition = new Vector2(-142f, -18f);
+
+            // Scrollable Viewport so all real Firebase database operatives can be browsed cleanly
+            var viewportGo = CreateUIObject("LeaderboardViewport", contentRoot);
+            var vpRt = viewportGo.GetComponent<RectTransform>();
+            vpRt.anchorMin = new Vector2(0f, 1f);
+            vpRt.anchorMax = new Vector2(0f, 1f);
+            vpRt.pivot = new Vector2(0f, 1f);
+            vpRt.anchoredPosition = new Vector2(32f, -84f);
+            vpRt.sizeDelta = new Vector2(916f, 476f);
+            viewportGo.AddComponent<RectMask2D>();
+            var vpBg = viewportGo.AddComponent<Image>();
+            vpBg.color = new Color(0.02f, 0.03f, 0.04f, 0.35f);
+
+            var scroll = viewportGo.AddComponent<ScrollRect>();
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 28f;
+            scroll.viewport = vpRt;
+
+            var rowsGo = CreateUIObject("LeaderboardRows", viewportGo.transform);
             var rowsRt = rowsGo.GetComponent<RectTransform>();
             rowsRt.anchorMin = new Vector2(0f, 1f);
-            rowsRt.anchorMax = new Vector2(0f, 1f);
-            rowsRt.pivot = new Vector2(0f, 1f);
-            rowsRt.anchoredPosition = new Vector2(32f, -86f);
-            rowsRt.sizeDelta = new Vector2(916f, 430f);
+            rowsRt.anchorMax = new Vector2(1f, 1f);
+            rowsRt.pivot = new Vector2(0.5f, 1f);
+            rowsRt.anchoredPosition = Vector2.zero;
+            rowsRt.sizeDelta = new Vector2(0f, 476f);
+            scroll.content = rowsRt;
             _leaderboardRowsContainer = rowsGo.transform;
 
             _leaderboardModal.SetActive(false);
         }
 
         private void RefreshLeaderboardModal()
+        {
+            if (_leaderboardRowsContainer == null) return;
+            var fb = ScorchedFirebaseManager.Instance;
+            if (fb == null) return;
+
+            if (_leaderboardStatusText != null)
+            {
+                _leaderboardStatusText.color = new Color(0.96f, 0.74f, 0.24f, 1f);
+                _leaderboardStatusText.text = "FETCHING LIVE RANKINGS FROM FIREBASE DATABASE (/leaderboard)...";
+            }
+
+            // Show cached real cloud entries immediately while fetching fresh live data
+            if (fb.CachedGlobalLeaderboard != null && fb.CachedGlobalLeaderboard.Count > 0)
+            {
+                PopulateLeaderboardRows(fb.CachedGlobalLeaderboard, isLiveCloud: true);
+            }
+
+            fb.FetchGlobalLeaderboard((entries, cloudOk) =>
+            {
+                if (this == null || _leaderboardRowsContainer == null) return;
+                PopulateLeaderboardRows(entries, cloudOk);
+            });
+        }
+
+        private void PopulateLeaderboardRows(IReadOnlyList<LeaderboardCloudEntry> entries, bool isLiveCloud)
         {
             if (_leaderboardRowsContainer == null) return;
             for (int i = 0; i < _spawnedLeaderboardRows.Count; i++)
@@ -2411,20 +2464,56 @@ namespace Scorched.UI
             _spawnedLeaderboardRows.Clear();
 
             var fb = ScorchedFirebaseManager.Instance;
-            if (fb == null) return;
+            string localUid = fb != null && fb.CurrentProfile != null ? fb.CurrentProfile.uid : string.Empty;
 
-            var entries = new List<LeaderboardCloudEntry> { fb.BuildLeaderboardEntryFromCurrent() };
-            entries.Add(new LeaderboardCloudEntry { uid = "s1_apex", displayName = "SOVEREIGN-01", level = 42, rankPoints = 2150, rankTitle = "APEX SURVIVOR", hasPremiumPass = true, equippedAvatarId = "avatar_bp_t50_elnino_sovereign", totalKills = 38, matchesWon = 14 });
-            entries.Add(new LeaderboardCloudEntry { uid = "s1_warden", displayName = "SOLAR-WARDEN", level = 31, rankPoints = 1480, rankTitle = "SOLAR WARDEN II", hasPremiumPass = true, equippedAvatarId = "avatar_bp_t35_solar_warden", totalKills = 24, matchesWon = 9 });
-            entries.Add(new LeaderboardCloudEntry { uid = "s1_vanguard", displayName = "IRON-VANGUARD", level = 22, rankPoints = 910, rankTitle = "VANGUARD II", hasPremiumPass = false, equippedAvatarId = "avatar_bp_t25_iron_vanguard", totalKills = 15, matchesWon = 5 });
-            entries.Add(new LeaderboardCloudEntry { uid = "s1_diver", displayName = "MONSOON-DIVER", level = 16, rankPoints = 580, rankTitle = "STALKER III", hasPremiumPass = true, equippedAvatarId = "avatar_bp_t15_deluge_diver", totalKills = 11, matchesWon = 3 });
-            entries.Sort((a, b) => b.rankPoints.CompareTo(a.rankPoints));
+            if (entries == null || entries.Count == 0)
+            {
+                if (_leaderboardStatusText != null)
+                {
+                    _leaderboardStatusText.color = isLiveCloud ? new Color(0.95f, 0.72f, 0.22f, 1f) : new Color(0.95f, 0.35f, 0.30f, 1f);
+                    _leaderboardStatusText.text = isLiveCloud
+                        ? "LIVE FIREBASE DATABASE CONNECTED • NO REGISTERED PLAYERS FOUND YET"
+                        : "UNABLE TO REACH FIREBASE DATABASE • CHECK CONNECTION AND CLICK REFRESH";
+                }
+                return;
+            }
 
-            float rowH = 58f;
-            float gap = 8f;
-            for (int i = 0; i < entries.Count && i < 6; i++)
+            int localRankPos = -1;
+            int localRp = 0;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (!string.IsNullOrEmpty(localUid) && string.Equals(entries[i].uid, localUid, StringComparison.OrdinalIgnoreCase))
+                {
+                    localRankPos = i + 1;
+                    localRp = entries[i].rankPoints;
+                    break;
+                }
+            }
+
+            if (_leaderboardStatusText != null)
+            {
+                _leaderboardStatusText.color = isLiveCloud ? new Color(0.35f, 0.95f, 0.65f, 1f) : new Color(0.95f, 0.72f, 0.22f, 1f);
+                string selfSummary = localRankPos > 0 ? $"  •  YOUR RANK: #{localRankPos} ({localRp} RP)" : "";
+                _leaderboardStatusText.text = isLiveCloud
+                    ? $"LIVE FIREBASE DATABASE  •  {entries.Count} REGISTERED OPERATIVES{selfSummary}"
+                    : $"OFFLINE SNAPSHOT  •  {entries.Count} OPERATIVES{selfSummary}";
+            }
+
+            float rowH = 56f;
+            float gap = 6f;
+            int maxRows = Mathf.Min(entries.Count, 50);
+
+            var rowsRt = _leaderboardRowsContainer as RectTransform;
+            if (rowsRt != null)
+            {
+                rowsRt.sizeDelta = new Vector2(0f, Mathf.Max(476f, maxRows * (rowH + gap) + 8f));
+            }
+
+            for (int i = 0; i < maxRows; i++)
             {
                 var e = entries[i];
+                bool isLocal = !string.IsNullOrEmpty(localUid) && string.Equals(e.uid, localUid, StringComparison.OrdinalIgnoreCase);
+
                 var rowGo = CreateUIObject($"LbRow_{i}", _leaderboardRowsContainer);
                 var rt = rowGo.GetComponent<RectTransform>();
                 rt.anchorMin = new Vector2(0f, 1f);
@@ -2434,12 +2523,17 @@ namespace Scorched.UI
                 rt.sizeDelta = new Vector2(0f, rowH);
 
                 var bg = rowGo.AddComponent<Image>();
-                Color rowTint = e.hasPremiumPass ? new Color(1.0f, 0.94f, 0.78f, 1f) : Color.white;
+                Color rowTint = isLocal
+                    ? new Color(0.76f, 0.96f, 1.0f, 1f)
+                    : (e.hasPremiumPass ? new Color(1.0f, 0.94f, 0.78f, 1f) : Color.white);
                 ApplySkinnedSprite(bg, "ui_panel_glass_charcoal", rowTint);
                 rowGo.AddComponent<RectMask2D>();
 
+                Color posCol = i == 0
+                    ? new Color(1.0f, 0.84f, 0.22f)
+                    : (i == 1 ? new Color(0.84f, 0.88f, 0.94f) : (i == 2 ? new Color(0.88f, 0.56f, 0.28f) : new Color(0.68f, 0.74f, 0.82f)));
                 CreateLabel("RankPos", rowGo.transform, $"#{i + 1}", 16, FontStyle.Bold, TextAnchor.MiddleCenter,
-                    new Color(1.0f, 0.84f, 0.25f), new Vector2(18f, 0f), new Vector2(44f, rowH), new Vector2(0f, 0.5f));
+                    posCol, new Vector2(16f, 0f), new Vector2(46f, rowH), new Vector2(0f, 0.5f));
 
                 // Avatar
                 var avGo = CreateUIObject("Avatar", rowGo.transform);
@@ -2448,7 +2542,7 @@ namespace Scorched.UI
                 avRt.anchorMax = new Vector2(0f, 0.5f);
                 avRt.pivot = new Vector2(0f, 0.5f);
                 avRt.anchoredPosition = new Vector2(68f, 0f);
-                avRt.sizeDelta = new Vector2(42f, 42f);
+                avRt.sizeDelta = new Vector2(40f, 40f);
                 var avImg = avGo.AddComponent<Image>();
                 avImg.sprite = ScorchedFirebaseManager.LoadAvatarSprite(e.equippedAvatarId);
                 avImg.preserveAspect = true;
@@ -2459,15 +2553,17 @@ namespace Scorched.UI
                 emRt.anchorMin = new Vector2(0f, 0.5f);
                 emRt.anchorMax = new Vector2(0f, 0.5f);
                 emRt.pivot = new Vector2(0f, 0.5f);
-                emRt.anchoredPosition = new Vector2(118f, 0f);
-                emRt.sizeDelta = new Vector2(40f, 40f);
+                emRt.anchoredPosition = new Vector2(116f, 0f);
+                emRt.sizeDelta = new Vector2(38f, 38f);
                 var emImg = emGo.AddComponent<Image>();
                 emImg.sprite = ScorchedFirebaseManager.GetRankEmblemSprite(e.rankTitle);
                 emImg.preserveAspect = true;
 
-                var lbName = CreateLabel("Name", rowGo.transform, $"[LVL {e.level}] {e.displayName}" + (e.hasPremiumPass ? " [★ BLACKCELL]" : ""),
-                    14, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white,
-                    new Vector2(168f, 0f), new Vector2(310f, rowH), new Vector2(0f, 0.5f));
+                string youTag = isLocal ? " (YOU)" : "";
+                string passTag = e.hasPremiumPass ? " [★ BLACKCELL]" : "";
+                var lbName = CreateLabel("Name", rowGo.transform, $"[LVL {Mathf.Max(1, e.level)}] {e.displayName}{youTag}{passTag}",
+                    14, FontStyle.Bold, TextAnchor.MiddleLeft, isLocal ? new Color(0.45f, 0.96f, 1f) : Color.white,
+                    new Vector2(166f, 0f), new Vector2(316f, rowH), new Vector2(0f, 0.5f));
                 ApplySafeTextAndMask(rowGo, lbName, 4f, 2f, 9, 14, false);
 
                 var lbRank = CreateLabel("RankTitle", rowGo.transform, $"{e.rankTitle} ({e.rankPoints} RP)",
@@ -2722,23 +2818,44 @@ namespace Scorched.UI
                 new Vector2(0f, -174f), new Vector2(480f, 22f), new Vector2(0.5f, 1f));
             ApplySafeTextAndMask(_callsignModal, _callsignErrorText, 4f, 2f, 8, 11, false);
 
-            var confirmBtn = CreateSkinnedButton("Btn_ConfirmCallsign", contentRoot,
+            Button confirmBtn = null;
+            confirmBtn = CreateSkinnedButton("Btn_ConfirmCallsign", contentRoot,
                 "CONFIRM CALLSIGN", new Vector2(240f, 44f),
                 "ui_btn_clean_amber_cta", Color.white, () =>
                 {
                     string raw = _callsignInput != null ? _callsignInput.text : "";
                     var fb = ScorchedFirebaseManager.Instance;
-                    string msg = "FIREBASE MANAGER UNAVAILABLE";
-                    if (fb != null && fb.SetCustomCallsign(raw, out msg))
+                    if (fb == null)
                     {
-                        CloseAllModals();
-                        RefreshAllUI();
+                        if (_callsignErrorText != null)
+                        {
+                            _callsignErrorText.text = "FIREBASE MANAGER UNAVAILABLE";
+                            _callsignErrorText.color = new Color(1.0f, 0.38f, 0.32f);
+                        }
+                        return;
                     }
-                    else if (_callsignErrorText != null)
+
+                    if (confirmBtn != null) confirmBtn.interactable = false;
+                    if (_callsignErrorText != null)
                     {
-                        _callsignErrorText.text = msg;
-                        _callsignErrorText.color = new Color(1.0f, 0.38f, 0.32f);
+                        _callsignErrorText.text = "CHECKING CALLSIGN AVAILABILITY...";
+                        _callsignErrorText.color = new Color(0.95f, 0.78f, 0.32f);
                     }
+
+                    fb.SetCustomCallsignValidatedAsync(raw, (ok, msg) =>
+                    {
+                        if (confirmBtn != null) confirmBtn.interactable = true;
+                        if (ok)
+                        {
+                            CloseAllModals();
+                            RefreshAllUI();
+                        }
+                        else if (_callsignErrorText != null)
+                        {
+                            _callsignErrorText.text = msg;
+                            _callsignErrorText.color = new Color(1.0f, 0.38f, 0.32f);
+                        }
+                    });
                 });
             var cRt = confirmBtn.GetComponent<RectTransform>();
             cRt.anchorMin = new Vector2(0.5f, 1f);

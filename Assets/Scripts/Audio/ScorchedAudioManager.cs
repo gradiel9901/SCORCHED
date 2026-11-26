@@ -109,6 +109,12 @@ namespace Scorched.Audio
         [SerializeField] private AudioClip _ambUnderFloodLoop;
         [SerializeField] private AudioClip _mainMenuBgMusic;
         [SerializeField] private AudioClip _voMatchStartIntro;
+        [SerializeField] private AudioClip _voDroughtMale;
+        [SerializeField] private AudioClip _voDroughtFemale;
+        [SerializeField] private AudioClip _voMonsoonMale;
+        [SerializeField] private AudioClip _voMonsoonFemale;
+        [SerializeField] private AudioClip _voPveMale;
+        [SerializeField] private AudioClip _voPveFemale;
 
         [Header("Main Menu & Modal UI SFX")]
         [SerializeField] private AudioClip _uiButtonHover;
@@ -405,12 +411,26 @@ namespace Scorched.Audio
                 if (_ambUnderFloodLoop == null) _ambUnderFloodLoop = _catalog.ambUnderFloodLoop;
                 if (_mainMenuBgMusic == null) _mainMenuBgMusic = _catalog.mainMenuBgMusic;
                 if (_voMatchStartIntro == null) _voMatchStartIntro = _catalog.voMatchStartIntro;
+                if (_voDroughtMale == null) _voDroughtMale = _catalog.voDroughtMale;
+                if (_voDroughtFemale == null) _voDroughtFemale = _catalog.voDroughtFemale;
+                if (_voMonsoonMale == null) _voMonsoonMale = _catalog.voMonsoonMale;
+                if (_voMonsoonFemale == null) _voMonsoonFemale = _catalog.voMonsoonFemale;
+                if (_voPveMale == null) _voPveMale = _catalog.voPveMale;
+                if (_voPveFemale == null) _voPveFemale = _catalog.voPveFemale;
                 if (_uiButtonHover == null) _uiButtonHover = _catalog.uiButtonHover;
                 if (_uiButtonClick == null) _uiButtonClick = _catalog.uiButtonClick;
                 if (_uiRoomCreation == null) _uiRoomCreation = _catalog.uiRoomCreation;
                 if (_uiPanelOpen == null) _uiPanelOpen = _catalog.uiPanelOpen;
                 if (_uiPanelClose == null) _uiPanelClose = _catalog.uiPanelClose;
             }
+
+            // Build-safe Resources/Audio/VO bindings (works in both Editor and Standalone builds)
+            if (_voDroughtMale == null) _voDroughtMale = Resources.Load<AudioClip>("Audio/VO/Drought/Drought_Male");
+            if (_voDroughtFemale == null) _voDroughtFemale = Resources.Load<AudioClip>("Audio/VO/Drought/FemaleVO_Drought");
+            if (_voMonsoonMale == null) _voMonsoonMale = Resources.Load<AudioClip>("Audio/VO/Monsoon/MaleVO_Monsoon");
+            if (_voMonsoonFemale == null) _voMonsoonFemale = Resources.Load<AudioClip>("Audio/VO/Monsoon/femaleVO_Monsoon");
+            if (_voPveMale == null) _voPveMale = Resources.Load<AudioClip>("Audio/VO/PVE/PVE_Male");
+            if (_voPveFemale == null) _voPveFemale = Resources.Load<AudioClip>("Audio/VO/PVE/PVE_Female");
 
 #if UNITY_EDITOR
             for (int i = 0; i < 4; i++)
@@ -487,6 +507,12 @@ namespace Scorched.Audio
             if (_ambUnderFloodLoop == null) _ambUnderFloodLoop = LoadEditorClip("Ambient/amb_under_flood_loop.wav");
             if (_mainMenuBgMusic == null) _mainMenuBgMusic = LoadEditorAsset("Assets/Audio/New SFX/MainMenu BG.mp3");
             if (_voMatchStartIntro == null) _voMatchStartIntro = LoadEditorAsset("Assets/Audio/VO/VoiceoverMale_mixdown.wav");
+            if (_voDroughtMale == null) _voDroughtMale = LoadEditorAsset("Assets/Audio/VO/Drought/Drought_Male.wav");
+            if (_voDroughtFemale == null) _voDroughtFemale = LoadEditorAsset("Assets/Audio/VO/Drought/FemaleVO_Drought.wav");
+            if (_voMonsoonMale == null) _voMonsoonMale = LoadEditorAsset("Assets/Audio/VO/Monsoon/MaleVO_Monsoon.wav");
+            if (_voMonsoonFemale == null) _voMonsoonFemale = LoadEditorAsset("Assets/Audio/VO/Monsoon/femaleVO_Monsoon.wav");
+            if (_voPveMale == null) _voPveMale = LoadEditorAsset("Assets/Audio/VO/PVE/PVE_Male.wav");
+            if (_voPveFemale == null) _voPveFemale = LoadEditorAsset("Assets/Audio/VO/PVE/PVE_Female.wav");
             if (_uiButtonHover == null) _uiButtonHover = LoadEditorClip("UI/sfx_ui_button_hover.wav");
             if (_uiButtonClick == null) _uiButtonClick = LoadEditorClip("UI/sfx_ui_button_click.wav");
             if (_uiRoomCreation == null) _uiRoomCreation = LoadEditorClip("UI/sfx_ui_room_creation.wav");
@@ -570,6 +596,12 @@ namespace Scorched.Audio
             RegisterSingle("amb_under_flood_loop", _ambUnderFloodLoop);
             RegisterSingle("sfx_mainmenu_bg", _mainMenuBgMusic);
             RegisterSingle("vo_match_start_intro", _voMatchStartIntro);
+            RegisterSingle("vo_drought_male", _voDroughtMale);
+            RegisterSingle("vo_drought_female", _voDroughtFemale);
+            RegisterSingle("vo_monsoon_male", _voMonsoonMale);
+            RegisterSingle("vo_monsoon_female", _voMonsoonFemale);
+            RegisterSingle("vo_pve_male", _voPveMale);
+            RegisterSingle("vo_pve_female", _voPveFemale);
             RegisterSingle("sfx_ui_button_hover", _uiButtonHover);
             RegisterSingle("sfx_ui_button_click", _uiButtonClick);
             RegisterSingle("sfx_ui_room_creation", _uiRoomCreation);
@@ -858,11 +890,68 @@ namespace Scorched.Audio
             ScorchedProximityVoiceChat.ApplyConcreteRoomReverb(_walkieTalkieReverbFilter, 0f, disableWhenOutdoor: true);
         }
 
+        public AudioClip SelectRandomModeIntroVoClip(out string modeLabel, out string voiceGender)
+        {
+            bool isPve = HeatwaveHazardManager.IsPveNoFloodMode ||
+                         (NetworkMatchManager.Instance != null && NetworkMatchManager.Instance.IsPvEMode) ||
+                         string.Equals(SceneManager.GetActiveScene().name, Scorched.Networking.ScorchedMatchSettings.PveCombatSceneName, System.StringComparison.OrdinalIgnoreCase);
+
+            bool isMonsoon = !isPve &&
+                             HeatwaveHazardManager.Instance != null &&
+                             HeatwaveHazardManager.Instance.IsMonsoonMode;
+
+            AudioClip maleClip;
+            AudioClip femaleClip;
+            if (isPve)
+            {
+                modeLabel = "PVE";
+                maleClip = _voPveMale != null ? _voPveMale : GetClip("vo_pve_male");
+                femaleClip = _voPveFemale != null ? _voPveFemale : GetClip("vo_pve_female");
+            }
+            else if (isMonsoon)
+            {
+                modeLabel = "MONSOON";
+                maleClip = _voMonsoonMale != null ? _voMonsoonMale : GetClip("vo_monsoon_male");
+                femaleClip = _voMonsoonFemale != null ? _voMonsoonFemale : GetClip("vo_monsoon_female");
+            }
+            else
+            {
+                modeLabel = "DROUGHT";
+                maleClip = _voDroughtMale != null ? _voDroughtMale : GetClip("vo_drought_male");
+                femaleClip = _voDroughtFemale != null ? _voDroughtFemale : GetClip("vo_drought_female");
+            }
+
+            bool pickFemale = Random.value < 0.5f;
+            if (pickFemale && femaleClip != null)
+            {
+                voiceGender = "FEMALE";
+                return femaleClip;
+            }
+            if (!pickFemale && maleClip != null)
+            {
+                voiceGender = "MALE";
+                return maleClip;
+            }
+            if (femaleClip != null)
+            {
+                voiceGender = "FEMALE";
+                return femaleClip;
+            }
+            if (maleClip != null)
+            {
+                voiceGender = "MALE";
+                return maleClip;
+            }
+
+            voiceGender = "FALLBACK";
+            return _voMatchStartIntro != null ? _voMatchStartIntro : GetClip("vo_match_start_intro");
+        }
+
         public void PlayMatchStartWalkieTalkieVO()
         {
             EnsureAudioSources();
-            if (_voMatchStartIntro == null) _voMatchStartIntro = GetClip("vo_match_start_intro");
-            if (_voMatchStartIntro == null || _walkieTalkieVoSource == null) return;
+            AudioClip selectedClip = SelectRandomModeIntroVoClip(out string modeLabel, out string voiceGender);
+            if (selectedClip == null || _walkieTalkieVoSource == null) return;
 
             _matchIntroVoPlayedThisMatch = true;
             _pendingMatchIntroVoDelay = -1f;
@@ -872,10 +961,11 @@ namespace Scorched.Audio
             _currentVoEnclosure01 = ScorchedProximityVoiceChat.ProbeIndoorEnclosureFactor(headPos);
             ScorchedProximityVoiceChat.ApplyConcreteRoomReverb(_walkieTalkieReverbFilter, _currentVoEnclosure01, disableWhenOutdoor: true, preserveDialogueClarity: true);
 
-            _walkieTalkieVoSource.clip = _voMatchStartIntro;
+            _walkieTalkieVoSource.clip = selectedClip;
             _walkieTalkieVoSource.volume = ComputeEffectiveWalkieTalkieVolume();
             _walkieTalkieVoSource.pitch = 1.0f;
             _walkieTalkieVoSource.Play();
+            Debug.Log($"[ScorchedAudioManager] Playing Match-Start VO: Mode={modeLabel}, Voice={voiceGender}, Clip={selectedClip.name}");
         }
 
         public void UpdateWalkieTalkieVO(float dt)
@@ -891,10 +981,11 @@ namespace Scorched.Audio
             if (!_matchIntroVoPlayedThisMatch)
             {
                 var matchMgr = _subscribedMatchMgr ?? NetworkMatchManager.Instance;
-                bool matchLive = matchMgr == null || !matchMgr.IsPreMatchFrozen;
+                bool matchLive = (matchMgr == null || !matchMgr.IsPreMatchFrozen) &&
+                                 !ScorchedMatchModifierManager.IsRevealFreezeActive;
                 if (matchLive)
                 {
-                    if (_pendingMatchIntroVoDelay < 0f) _pendingMatchIntroVoDelay = 0.55f;
+                    if (_pendingMatchIntroVoDelay < 0f) _pendingMatchIntroVoDelay = 0.35f;
                     _pendingMatchIntroVoDelay -= dt;
                     if (_pendingMatchIntroVoDelay <= 0f)
                     {

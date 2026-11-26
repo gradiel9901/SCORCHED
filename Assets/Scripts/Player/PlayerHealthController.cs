@@ -92,6 +92,11 @@ namespace Scorched.Player
             0f,
             NetworkVariableReadPermission.Everyone,
             NetworkVariableWritePermission.Server);
+
+        public readonly NetworkVariable<ulong> NetworkGrabbingZombieNetId = new NetworkVariable<ulong>(
+            ulong.MaxValue,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Server);
         #endregion
 
         #region Standalone / Offline Fallback & Server Runtime State
@@ -156,10 +161,11 @@ namespace Scorched.Player
         public bool IsDowned => LifeState == PlayerLifeState.Downed;
         public bool IsDead => LifeState == PlayerLifeState.Dead;
         public bool CanMove => LifeState != PlayerLifeState.Dead && !IsGrabbedByZombie;
-        public bool CanPerformCombatActions => LifeState == PlayerLifeState.Alive;
+        public bool CanPerformCombatActions => LifeState == PlayerLifeState.Alive && !IsGrabbedByZombie;
         public bool IsRespawning => _isRespawning;
         public bool IsGrabbedByZombie => IsSpawned ? NetworkIsGrabbedByZombie.Value : _localIsGrabbedByZombie;
         public float GrabBreakProgress01 => IsSpawned ? NetworkGrabBreakProgress.Value : _localGrabBreakProgress;
+        public ulong ActiveGrabbingZombieNetId => IsSpawned ? NetworkGrabbingZombieNetId.Value : _grabbingZombieNetworkId;
         public float GrabImmunityRemaining => Mathf.Max(0f, _grabImmunityUntil - Time.time);
         public int ActiveGrabbingZombieInstanceId => _localGrabbingInstanceId;
         public static IReadOnlyList<PlayerHealthController> ActiveInstances => s_activeInstances;
@@ -570,7 +576,43 @@ namespace Scorched.Player
             {
                 NetworkIsGrabbedByZombie.Value = grabbed;
                 NetworkGrabBreakProgress.Value = progress;
+                NetworkGrabbingZombieNetId.Value = grabbed ? _grabbingZombieNetworkId : ulong.MaxValue;
             }
+        }
+
+        /// <summary>
+        /// Resolves the Transform of the exact zombie currently grabbing this player (works on Host, Client, and Offline).
+        /// </summary>
+        public Transform FindActiveGrabbingZombieTransform()
+        {
+            if (!IsGrabbedByZombie) return null;
+
+            ulong targetNetId = ActiveGrabbingZombieNetId;
+            if (targetNetId != ulong.MaxValue && targetNetId != 0UL &&
+                NetworkManager.Singleton != null &&
+                NetworkManager.Singleton.SpawnManager != null &&
+                NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(targetNetId, out NetworkObject zNetObj) &&
+                zNetObj != null)
+            {
+                return zNetObj.transform;
+            }
+
+            // Fallback: closest living zombie in GrabbingPlayer state right in front of this player
+            Transform best = null;
+            float bestSq = 9.0f;
+            var zombies = Scorched.AI.PveZombieController.ActiveZombies;
+            for (int i = 0; i < zombies.Count; i++)
+            {
+                var z = zombies[i];
+                if (z == null || z.IsDead) continue;
+                float sq = (z.transform.position - transform.position).sqrMagnitude;
+                if (z.CurrentState == Scorched.AI.ZombieBehaviorState.GrabbingPlayer && sq < bestSq)
+                {
+                    bestSq = sq;
+                    best = z.transform;
+                }
+            }
+            return best;
         }
 
         private void UpdateServerLifecycle(float dt)

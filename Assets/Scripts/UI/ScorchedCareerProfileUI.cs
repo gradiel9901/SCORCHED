@@ -535,22 +535,20 @@ namespace Scorched.UI
             _isFetchingLeaderboard = true;
             if (_lbStatusText != null) _lbStatusText.text = "UPDATING...";
 
-            string url = $"{fb.FirebaseDatabaseUrl.TrimEnd('/')}/leaderboard.json?orderBy=\"rankPoints\"&limitToLast=5";
-            using (var req = UnityWebRequest.Get(url))
+            bool done = false;
+            fb.FetchGlobalLeaderboard((parsed, cloudOk) =>
             {
-                req.timeout = 8;
-                yield return req.SendWebRequest();
-
-                if (req.result == UnityWebRequest.Result.Success && !string.IsNullOrEmpty(req.downloadHandler.text) &&
-                    req.downloadHandler.text != "null")
+                if (cloudOk && parsed != null && parsed.Count > 0)
                 {
-                    var parsed = ParseLeaderboardDictionaryJson(req.downloadHandler.text);
-                    if (parsed.Count > 0)
-                    {
-                        _cachedTopEntries.Clear();
-                        _cachedTopEntries.AddRange(parsed);
-                    }
+                    _cachedTopEntries.Clear();
+                    _cachedTopEntries.AddRange(parsed);
                 }
+                done = true;
+            });
+
+            while (!done)
+            {
+                yield return null;
             }
 
             _isFetchingLeaderboard = false;
